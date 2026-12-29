@@ -33,6 +33,7 @@ import {
   Plus,
   Presentation,
   Scale,
+  Search,
   Sparkles,
   X,
 } from "lucide-react";
@@ -77,65 +78,85 @@ const SKILLS: Array<{
   id: AgentSkill;
   label: string;
   shortLabel: string;
+  group: "general" | "kb";
   icon: React.ComponentType<{ className?: string }>;
   placeholder: string;
   hint: string;
 }> = [
   {
     id: "chat",
-    label: "全能对话",
-    shortLabel: "对话",
+    label: "通用模式",
+    shortLabel: "通用",
+    group: "general",
     icon: Sparkles,
     placeholder:
-      "问任何事 — 写邮件、整理会议纪要、写 Excel/Python 公式，或开启 @知识库 做深度溯源问答...",
-    hint: "像 ChatGPT / WorkBuddy 一样处理任何投研与日常办公任务",
+      "什么都能聊、什么都能干 — 自由提问、写邮件、改文案、写代码/Excel 公式、头脑风暴、梳理思路...",
+    hint: "默认通用 AI 搭子，不受知识库限制，自由处理任何事",
   },
   {
     id: "ppt",
     label: "做 PPT",
     shortLabel: "PPT",
+    group: "general",
     icon: Presentation,
     placeholder:
-      "描述你想做的演示文稿，例如：做一份 7 页《1.6T 光模块投委会路演 PPT》，包含盈利预测表与核心风险...",
+      "描述你想做的任何 PPT 主题与受众，例如：做一份 7 页《1.6T 光模块路演 PPT》或项目汇报方案...",
     hint: "自动排版 16:9 幻灯片，右侧实时翻页预览并一键导出 .pptx",
   },
   {
     id: "report",
-    label: "写报告/文档",
+    label: "写文档",
     shortLabel: "文档",
+    group: "general",
     icon: FileText,
     placeholder:
-      "描述要撰写的文档或报告，例如：起草《人形机器人灵巧手与丝杠产业链深度研究报告》或会议纪要...",
-    hint: "结构化 Markdown 排版，右侧一键导出标准 Word (.docx)",
+      "描述要撰写的报告、纪要或方案文档，例如：起草《人形机器人深度跟踪报告》或项目复盘文档...",
+    hint: "结构化排版草稿，右侧一键导出标准 Word (.docx)",
   },
   {
     id: "webpage",
     label: "做网页",
     shortLabel: "网页",
+    group: "general",
     icon: Globe,
     placeholder:
-      "描述想构建的交互网页或工具，例如：做一个《光模块龙头盈利与 PE 估值弹性敏感性测算网页》...",
-    hint: "实时在右侧沙箱运行交互网页，支持全屏预览与下载 .html",
+      "描述想生成的交互网页或小工具，例如：做一个《估值敏感性测算器》、个人主页或数据看板...",
+    hint: "右侧沙箱实时运行交互网页，支持全屏预览与下载 .html",
   },
   {
     id: "image",
-    label: "画图/配图",
+    label: "画图",
     shortLabel: "画图",
+    group: "general",
     icon: ImageIcon,
     placeholder:
-      "描述想生成的架构图、产业链图或信息图，例如：画一张《AI 算力光模块产业链上下游与毛利分布全景图》...",
-    hint: "生成高清晰度矢量图/配图，一键导出 2x 高清 PNG 插入报告",
+      "描述想生成的架构图、产业链图、信息图或配图，例如：画一张《AI 算力产业链毛利分布全景图》...",
+    hint: "生成高清晰度信息图/配图，一键导出 2x 高清 PNG",
+  },
+  {
+    id: "kb_search",
+    label: "文档检索",
+    shortLabel: "文档检索",
+    group: "kb",
+    icon: Search,
+    placeholder:
+      "在知识库中精准查数与溯源提问，例如：查中际旭创与新易盛 2026-2027 盈利预测与原文页码...",
+    hint: "专项检索本地/飞书/Notion/企微/券商底稿，强制标注 [1] 页码",
   },
   {
     id: "compare",
     label: "研报对比",
     shortLabel: "对比",
+    group: "kb",
     icon: Scale,
     placeholder:
-      "输入需要横向交叉验证的问题，例如：对比不同卖方对 1.6T 放量节奏与铜互联替代效应的分歧...",
-    hint: "强制跨文档提取分歧矩阵与原文页码 [1][2] 核验",
+      "横向对比多篇底稿的核心数据与分歧，例如：对比不同卖方对 1.6T 与铜互联替代的分歧...",
+    hint: "跨文档提取对比矩阵与核心预期差，点击角标核验原文",
   },
 ];
+
+const GENERAL_SKILLS = SKILLS.filter((s) => s.group === "general");
+const KB_SKILLS = SKILLS.filter((s) => s.group === "kb");
 
 const STARTER_CARDS: Array<{
   skill: AgentSkill;
@@ -147,11 +168,21 @@ const STARTER_CARDS: Array<{
   useKB: boolean;
 }> = [
   {
+    skill: "chat",
+    badge: "通用模式 · 什么都能干",
+    dot: "bg-slate-800",
+    title: "起草给机构 LP 的季度沟通邮件",
+    subtitle: "像 ChatGPT 一样自由沟通、写文案、写代码与脑暴",
+    prompt:
+      "帮我起草一封给私募机构 LP 的季度投研策略沟通邮件：语气专业克制、重点清晰，总结当前在 AI 算力、创新药出海与高股息消费的配置思路，并附下季度重点跟踪事项。",
+    useKB: false,
+  },
+  {
     skill: "ppt",
     badge: "做 PPT · 导出 .pptx",
     dot: "bg-indigo-500",
     title: "1.6T 光模块投委会路演 PPT",
-    subtitle: "自动排版 6 页 16:9 幻灯片与盈利对比表",
+    subtitle: "自动排版 16:9 幻灯片与盈利对比表",
     prompt:
       "结合知识库底稿，做一份 6 页《2026-2027 全球 AI 算力与 1.6T 光模块投委会路演 PPT》，包含核心指标、龙头盈利预测表、铜互联分歧与投资建议。",
     useKB: true,
@@ -163,47 +194,37 @@ const STARTER_CARDS: Array<{
     title: "盈利弹性与估值敏感性测算器",
     subtitle: "可拖动滑块的交互式单文件网页小工具",
     prompt:
-      "做一个极简高颜值的交互网页：《AI 算力光模块龙头盈利弹性与 PE 估值敏感性测算器》，支持滑块实时调节 1.6T 出货量、毛利率与估值倍数并动态展示测算卡片和柱状对比图。",
-    useKB: true,
+      "做一个极简高颜值的交互网页：《AI 算力光模块龙头盈利弹性与 PE 估值敏感性测算器》，支持滑块实时调节净利润增速、目标 PE 与市值并动态展示敏感性矩阵。",
+    useKB: false,
   },
   {
     skill: "image",
-    badge: "画图/配图 · 2x PNG",
+    badge: "画图 · 2x 高清 PNG",
     dot: "bg-teal-500",
     title: "AI 算力产业链毛利全景图",
     subtitle: "可直接粘贴进 Word / PPT 的高清信息图",
     prompt:
       "画一张清晰专业的《AI 算力与 1.6T 光模块产业链上下游分工及毛利率分布全景图》，用于插入行业深度报告。",
-    useKB: true,
+    useKB: false,
   },
   {
     skill: "report",
-    badge: "写报告 · 导出 Word",
+    badge: "写文档 · 导出 Word",
     dot: "bg-emerald-500",
     title: "人形机器人灵巧手深度报告",
-    subtitle: "按私募行研标准成稿，附带原文页码角标",
+    subtitle: "按专业行研结构成稿，一键导出 .docx",
     prompt:
       "基于知识库里的专家调研纪要，撰写一份《人形机器人灵巧手升级与行星滚柱丝杠国产替代深度跟踪报告》，包含核心零部件单价降本表与预期差分析。",
     useKB: true,
   },
   {
-    skill: "compare",
-    badge: "研报对比 · 寻分歧",
-    dot: "bg-amber-500",
-    title: "五大赛道景气与风险横评",
-    subtitle: "跨本地/飞书/企微/券商底稿交叉对比",
+    skill: "kb_search",
+    badge: "文档检索 · 页码溯源",
+    dot: "bg-blue-600",
+    title: "查光模块盈利预测与铜互联分歧",
+    subtitle: "检索本地/飞书/券商底稿，每条数据带 [1] 页码",
     prompt:
-      "横向对比知识库中 AI、硬科技、医药、新能源、消费五大赛道当前景气度、核心财务/产业数据与主要投资风险。",
-    useKB: true,
-  },
-  {
-    skill: "chat",
-    badge: "全能办公 · 通用提效",
-    dot: "bg-slate-600",
-    title: "给机构 LP 的季度投研汇报邮件",
-    subtitle: "专业克制的私募沟通措辞，即改即发",
-    prompt:
-      "帮我起草一封给私募机构 LP 的季度投研策略沟通邮件：语气专业克制、重点清晰，总结当前在 AI 算力、创新药出海与高股息消费的哑铃型配置逻辑，并提示下季度重点跟踪节点。",
+      "检索知识库底稿，整理中际旭创、新易盛、天孚通信 2026-2027 归母净利润与毛利率预测，并总结铜互联 vs 光模块的核心卖方分歧。",
     useKB: true,
   },
 ];
@@ -280,7 +301,7 @@ export function AgentWorkbenchTab({
 }: AgentWorkbenchTabProps) {
   const [skill, setSkill] = useState<AgentSkill>("chat");
   const [prompt, setPrompt] = useState("");
-  const [useKB, setUseKB] = useState(true);
+  const [useKB, setUseKB] = useState(false);
   const [selectedChannels, setSelectedChannels] = useState<SourceChannel[]>([]);
   const [selectedSectors, setSelectedSectors] = useState<Sector[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
@@ -312,10 +333,17 @@ export function AgentWorkbenchTab({
   useEffect(() => {
     setActiveCitation(null);
     if (activeTask) {
-      setSkill(activeTask.skill || "chat");
-      setUseKB(activeTask.useKnowledgeBase ?? true);
+      const nextSkill = activeTask.skill || "chat";
+      setSkill(nextSkill);
+      setUseKB(
+        nextSkill === "kb_search" || nextSkill === "compare"
+          ? true
+          : (activeTask.useKnowledgeBase ?? false)
+      );
       setActiveArtifact(findLatestArtifact(activeTask));
     } else {
+      setSkill("chat");
+      setUseKB(false);
       setActiveArtifact(null);
     }
   }, [activeTask?.id]);
@@ -356,8 +384,10 @@ export function AgentWorkbenchTab({
     [skill]
   );
 
+  const isKbSkillActive = skill === "kb_search" || skill === "compare";
+
   const kbScopeLabel = useMemo(() => {
-    if (!useKB && skill !== "compare") return "通用模式";
+    if (!useKB && !isKbSkillActive) return "挂载知识库";
     if (selectedDocIds.length > 0) return `@知识库 · ${selectedDocIds.length} 篇定向`;
     const parts: string[] = [];
     if (selectedChannels.length > 0) {
@@ -370,7 +400,14 @@ export function AgentWorkbenchTab({
     }
     if (parts.length > 0) return `@知识库 · ${parts.join(" · ")}`;
     return `@知识库 · 全库 ${documents.length} 篇`;
-  }, [useKB, skill, selectedDocIds, selectedChannels, selectedSectors, documents.length]);
+  }, [
+    useKB,
+    isKbSkillActive,
+    selectedDocIds,
+    selectedChannels,
+    selectedSectors,
+    documents.length,
+  ]);
 
   const activeCanvasCitations = useMemo(
     () => findCitationsForArtifact(activeTask, activeArtifact?.id),
@@ -418,7 +455,9 @@ export function AgentWorkbenchTab({
   }) {
     const finalPrompt = (override?.prompt ?? prompt).trim();
     const finalSkill = override?.skill ?? skill;
-    const finalUseKB = override?.useKB ?? (finalSkill === "compare" ? true : useKB);
+    const isFinalKbSkill =
+      finalSkill === "kb_search" || finalSkill === "compare";
+    const finalUseKB = override?.useKB ?? (isFinalKbSkill ? true : useKB);
 
     if (!finalPrompt || running) return;
 
@@ -544,36 +583,73 @@ export function AgentWorkbenchTab({
         compact ? "rounded-2xl p-3" : "rounded-[24px] p-4 sm:p-5"
       }`}
     >
-      {/* Skill Selector Pills */}
+      {/* Skill Selector Strip: Left General Creation | Right Knowledge Base Retrieval */}
       <div
         className={`flex items-center gap-1 overflow-x-auto pb-2.5 mb-2 border-b border-black/[0.05] ${
           compact ? "pb-2 mb-1.5" : ""
         }`}
       >
-        {SKILLS.map((item) => {
-          const Icon = item.icon;
-          const active = skill === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setSkill(item.id);
-                if (item.id === "compare") setUseKB(true);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-full whitespace-nowrap transition cursor-pointer shrink-0 ${
-                compact ? "px-2.5 py-1 text-[11.5px]" : "px-3 py-1.5 text-[12.5px]"
-              } ${
-                active
-                  ? "bg-[#111827] text-white font-semibold shadow-xs"
-                  : "text-[#4B5563] font-medium hover:bg-[#F3F4F6] hover:text-[#111827]"
-              }`}
-            >
-              <Icon className={compact ? "w-3 h-3" : "w-3.5 h-3.5"} />
-              {compact ? item.shortLabel : item.label}
-            </button>
-          );
-        })}
+        <div className="flex items-center gap-1 shrink-0">
+          {GENERAL_SKILLS.map((item) => {
+            const Icon = item.icon;
+            const active = skill === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setSkill(item.id);
+                  if (item.id === "chat") {
+                    setUseKB(false);
+                  } else if (skill === "kb_search" || skill === "compare") {
+                    setUseKB(false);
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full whitespace-nowrap transition cursor-pointer shrink-0 ${
+                  compact
+                    ? "px-2.5 py-1 text-[11.5px]"
+                    : "px-3 py-1.5 text-[12.5px]"
+                } ${
+                  active
+                    ? "bg-[#111827] text-white font-semibold shadow-xs"
+                    : "text-[#4B5563] font-medium hover:bg-[#F3F4F6] hover:text-[#111827]"
+                }`}
+              >
+                <Icon className={compact ? "w-3 h-3" : "w-3.5 h-3.5"} />
+                {compact ? item.shortLabel : item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="ml-auto flex items-center gap-1 pl-2 border-l border-black/[0.08] shrink-0">
+          {KB_SKILLS.map((item) => {
+            const Icon = item.icon;
+            const active = skill === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setSkill(item.id);
+                  setUseKB(true);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full whitespace-nowrap transition cursor-pointer shrink-0 ${
+                  compact
+                    ? "px-2.5 py-1 text-[11.5px]"
+                    : "px-3 py-1.5 text-[12.5px]"
+                } ${
+                  active
+                    ? "bg-blue-600 text-white font-semibold shadow-xs"
+                    : "text-blue-700/85 bg-blue-50/55 hover:bg-blue-50 font-medium"
+                }`}
+              >
+                <Icon className={compact ? "w-3 h-3" : "w-3.5 h-3.5"} />
+                {compact ? item.shortLabel : item.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Uploaded Temporary File Chips */}
@@ -658,9 +734,9 @@ export function AgentWorkbenchTab({
               type="button"
               onClick={() => setScopeOpen((v) => !v)}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[12px] font-medium transition cursor-pointer ${
-                useKB || skill === "compare"
-                  ? "bg-blue-50/70 border-blue-200/80 text-blue-900 hover:bg-blue-50"
-                  : "bg-[#F8F9FB] border-black/[0.07] text-[#6B7280] hover:bg-[#EEF0F4]"
+                useKB || isKbSkillActive
+                  ? "bg-blue-50/75 border-blue-200/90 text-blue-900 hover:bg-blue-50"
+                  : "bg-[#F8F9FB] border-black/[0.07] text-[#6B7280] hover:bg-[#EEF0F4] hover:text-[#111827]"
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
@@ -680,28 +756,28 @@ export function AgentWorkbenchTab({
                       联动投研知识库 (@知识库)
                     </div>
                     <div className="text-[11px] text-[#6B7280]">
-                      开启后强制检索底稿并标注 [1] 原文页码
+                      {isKbSkillActive
+                        ? "当前处于知识库专项模式，已自动开启原文溯源"
+                        : "关闭为纯通用模式；开启后强制检索底稿并标页码"}
                     </div>
                   </div>
                   <button
                     type="button"
-                    disabled={skill === "compare"}
+                    disabled={isKbSkillActive}
                     onClick={() => setUseKB((v) => !v)}
                     className={`w-10 h-5.5 rounded-full transition relative cursor-pointer ${
-                      useKB || skill === "compare"
-                        ? "bg-[#111827]"
-                        : "bg-[#D1D5DB]"
+                      useKB || isKbSkillActive ? "bg-blue-600" : "bg-[#D1D5DB]"
                     }`}
                   >
                     <span
                       className={`absolute top-0.5 w-4.5 h-4.5 rounded-full bg-white shadow-xs transition-all ${
-                        useKB || skill === "compare" ? "left-5" : "left-0.5"
+                        useKB || isKbSkillActive ? "left-5" : "left-0.5"
                       }`}
                     />
                   </button>
                 </div>
 
-                {(useKB || skill === "compare") && (
+                {(useKB || isKbSkillActive) && (
                   <>
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
@@ -825,10 +901,9 @@ export function AgentWorkbenchTab({
           <h1 className="text-[30px] sm:text-[38px] font-semibold text-[#111827] tracking-[-0.03em] leading-tight">
             白同学，今天一起做什么？
           </h1>
-          <p className="text-[14px] text-[#6B7280] mt-2.5 max-w-[560px] mx-auto leading-relaxed">
-            像通用 AI 工作搭子一样做 PPT、写报告、做交互网页、画信息图；随时开启{" "}
-            <span className="font-medium text-[#374151]">@知识库</span>{" "}
-            联动全渠道底稿逐页溯源
+          <p className="text-[14px] text-[#6B7280] mt-2.5 max-w-[640px] mx-auto leading-relaxed">
+            默认<span className="font-medium text-[#374151]">通用模式</span>，什么都能聊、什么都能干 — 写方案、做 PPT、做网页、画图；切到右侧{" "}
+            <span className="font-medium text-blue-700 whitespace-nowrap">文档检索</span> 随时联动知识库逐页溯源
           </p>
         </div>
 
@@ -1156,8 +1231,12 @@ export function AgentWorkbenchTab({
                       : optimisticSkill === "image"
                         ? "正在绘制矢量高清信息图..."
                         : optimisticSkill === "report"
-                          ? "正在撰写结构化文档并校对页码溯源..."
-                          : "正在思考并检索相关投研底稿..."}
+                          ? "正在撰写结构化文档草稿..."
+                          : optimisticSkill === "kb_search"
+                            ? "正在检索知识库并精准定位原文页码..."
+                            : optimisticSkill === "compare"
+                              ? "正在跨文档提取多研报核心分歧..."
+                              : "正在思考并组织回答..."}
                 </span>
               </div>
             </div>
@@ -1199,6 +1278,7 @@ export function getSkillIconComponent(skill: AgentSkill) {
   if (skill === "webpage") return Globe;
   if (skill === "image") return ImageIcon;
   if (skill === "report") return FileText;
+  if (skill === "kb_search") return Search;
   if (skill === "compare") return Scale;
   return MessageSquare;
 }

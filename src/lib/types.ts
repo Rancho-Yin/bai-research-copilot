@@ -166,6 +166,7 @@ export type AgentSkill =
   | "report"
   | "webpage"
   | "image"
+  | "kb_search"
   | "compare";
 
 export interface PptMetricItem {

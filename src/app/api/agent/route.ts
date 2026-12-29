@@ -113,7 +113,8 @@ export async function POST(req: NextRequest) {
     }
 
     const skill: AgentSkill = body.skill || "chat";
-    const useKB = body.useKnowledgeBase ?? true;
+    const isKbSkill = skill === "kb_search" || skill === "compare";
+    const useKB = isKbSkill ? true : (body.useKnowledgeBase ?? false);
     const ws = await loadWorkspaceData();
 
     // Retrieve existing task conversation history for multi-turn continuity
@@ -131,15 +132,15 @@ export async function POST(req: NextRequest) {
           .join("\n")
       : "";
 
-    // Optional Knowledge Base RAG grounding
+    // Optional Knowledge Base RAG grounding (only runs in kb_search/compare or when user explicitly enabled @知识库)
     let citations: CitationRef[] = [];
     let kbContext = "";
-    if (useKB || skill === "compare") {
+    if (useKB) {
       const chunks = retrieveRelevantChunks(prompt, ws.documents, {
         sectors: body.docIds?.length ? undefined : body.sectors,
         sourceChannels: body.docIds?.length ? undefined : body.sourceChannels,
         docIds: body.docIds?.length ? body.docIds : undefined,
-        topK: skill === "compare" ? 10 : 6,
+        topK: skill === "compare" ? 10 : skill === "kb_search" ? 8 : 6,
       });
       citations = buildCitations(chunks);
       if (chunks.length > 0) {
@@ -389,24 +390,43 @@ JSON 结构必须严格如下：
       notice = aiRes.notice;
     }
 
-    // ==================== SKILL 5 & 6: GENERAL CHAT / GROUNDED QA / COMPARE ====================
+    // ==================== SKILL 5, 6 & 7: GENERAL CHAT / KB SEARCH / COMPARE ====================
     else {
       const isCompare = skill === "compare";
+      const isKbSearch = skill === "kb_search";
+
       const system = isCompare
         ? `你是白同学的资深私募证券行业研究助手。请严格依据【知识库原文】输出高信息密度的「多研报横向对比矩阵」（先给出规范 Markdown 对比表格，再提炼 3-4 条核心卖方分歧与预期差）。所有数据严格标注 [1][2] 角标，严禁编造数字。`
-        : kbContext
-          ? `你是白同学的私募证券全能 AI 投研搭子（兼具 ChatGPT 的通用办公提效能力与专业二级投研深度）。
-- 若问题涉及【知识库原文】或上传附件中的公司/行业数据，必须优先引用并严格标注 [1][2] 页码角标，绝不编造财报数字；
-- 若用户提出的是通用工作请求（写邮件、整理纪要、写 Excel/Python 公式、翻译、头脑风暴、宏观分析等），请直接高效、清晰、专业地完成，无需强行套用无关的底稿。`
-          : `你是白同学的全能 AI 工作搭子（类似 ChatGPT / Claude / WorkBuddy），擅长私募投研、通用写作、Excel/Python 公式代码、邮件润色、会议纪要整理、逻辑推演与商业分析。回答简洁、结构化、直奔重点。`;
+        : isKbSearch
+          ? `你是白同学专属的知识库精准检索与溯源专家。请严格依据下方【知识库原文片段】和附件回答问题：
+1. 每条核心财务数据、产业链观点与预测口径必须紧跟角标 [1]、[2] 标注原文出处；
+2. 严禁编造原文中不存在的数字；如果知识库未覆盖某项信息，请直接明确告知；
+3. 回答结构清晰（先给核心结论，再按要点或表格拆解）。`
+          : kbContext
+            ? `你是白同学的全能 AI 工作搭子（像 ChatGPT / Claude / WorkBuddy 一样，什么都能聊、什么都能干）。当前用户额外挂载了【知识库原文】，如问题涉及其中资料请自然引用并标注 [1][2]；如为通用问题（写邮件、写代码、Excel 公式、翻译、脑暴、生活或商业问题）请直接高效作答。`
+            : `你是白同学的全能 AI 工作搭子（像 ChatGPT / Claude / WorkBuddy 一样，什么都能聊、什么都能干）。擅长通用问答、日常办公写作（邮件/汇报/纪要）、Excel/Python 代码与公式、翻译润色、逻辑推演、商业与二级投研分析。回答自然、清晰、结构化、直奔重点。`;
 
       const aiRes = await runResearchAI({
         task: isCompare ? "compare" : "qa",
         system,
         prompt: `${historyText ? `【历史对话】\n${historyText}\n\n` : ""}白同学：${prompt}${kbContext ? `\n\n【知识库原文片段】\n${kbContext}` : ""}${attachmentContext}`,
         settings: ws.settings,
-        fallbackText: () =>
-          buildGroundedFallbackQA(prompt, citations, isCompare ? "compare" : "qa"),
+        fallbackText: () => {
+          if (!useKB && !isKbSearch && !isCompare) {
+            return [
+              `已收到你的通用指令：**「${prompt.slice(0, 80)}${prompt.length > 80 ? "..." : ""}」**`,
+              ``,
+              `当前工作台处于**通用模式**（未绑定本地知识库，支持自由聊任何话题、写邮件、写代码、做策划与日常办公）。`,
+              ``,
+              `> 💡 检测到暂未配置实时大模型 API Key，因此暂时无法进行开放式实时对话。前往左下角 **「连接与设置」** 填入 DeepSeek / 通义千问 / Kimi 的 API Key（10 秒即配即用），即可开启像 ChatGPT 一样的全能实时对话；你也可以现在直接切换上方的 **「做 PPT / 做网页 / 画图 / 文档检索」** 体验离线实时预览与导出！`,
+            ].join("\n");
+          }
+          return buildGroundedFallbackQA(
+            prompt,
+            citations,
+            isCompare ? "compare" : "qa"
+          );
+        },
       });
 
       assistantContent = aiRes.text;

@@ -520,7 +520,7 @@ export function WorkspaceShell() {
               onAskAboutBrief={(brief) => {
                 setActiveTaskId(null);
                 setAgentLaunchConfig({
-                  skill: "chat",
+                  skill: "kb_search",
                   docIds: [],
                   useKnowledgeBase: true,
                   prompt: `结合知识库已有底稿，评估这条前沿动态的影响与标的弹性：${brief.title}`,
@@ -561,7 +561,7 @@ export function WorkspaceShell() {
               onJumpToQaWithDocs={(docIds, mode) => {
                 setActiveTaskId(null);
                 setAgentLaunchConfig({
-                  skill: mode === "compare" ? "compare" : "chat",
+                  skill: mode === "compare" ? "compare" : "kb_search",
                   docIds,
                   useKnowledgeBase: true,
                   prompt:
