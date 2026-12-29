@@ -431,6 +431,23 @@ export function ArtifactCanvas({
     }
   }
 
+  function handleDownloadMarkdown() {
+    if (!artifact?.document) return;
+    const mdFull = `# ${artifact.document.title}\n\n${artifact.document.markdown}`;
+    const blob = new Blob([mdFull], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${artifact.document.title.replace(/[\\/:*?"<>|]/g, "_")}_${new Date()
+      .toISOString()
+      .slice(0, 10)}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    notify("已下载 Markdown (.md) 文档", "success");
+  }
+
   function handleDownloadHtml() {
     if (!artifact?.webpage) return;
     const blob = new Blob([artifact.webpage.html], {
@@ -641,6 +658,13 @@ export function ArtifactCanvas({
                   <FilePenLine className="w-3.5 h-3.5" /> 精修台
                 </button>
               )}
+              <button
+                type="button"
+                onClick={handleDownloadMarkdown}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#F3F4F6] border border-black/[0.09] text-[#374151] text-[12px] font-medium cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> .md
+              </button>
               <button
                 type="button"
                 onClick={handleExportDocPdf}

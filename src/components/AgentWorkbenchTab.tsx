@@ -327,6 +327,7 @@ export function AgentWorkbenchTab({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [savingCardId, setSavingCardId] = useState<string | null>(null);
   const [quickExportKey, setQuickExportKey] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scopeRef = useRef<HTMLDivElement | null>(null);
@@ -481,6 +482,7 @@ export function AgentWorkbenchTab({
 
     setPrompt("");
     setScopeOpen(false);
+    setRunError(null);
     setRunning(true);
     setOptimisticUserText(finalPrompt);
     setOptimisticSkill(finalSkill);
@@ -508,15 +510,37 @@ export function AgentWorkbenchTab({
           previousArtifact: activeArtifact || undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        notify(data.error || "任务执行失败", "error");
+
+      if (res.status === 401) {
+        notify("登录会话已过期，请重新登录", "error");
+        window.location.href = "/login";
+        return;
+      }
+
+      const rawText = await res.text();
+      let data: {
+        error?: string;
+        task?: AgentTask;
+        message?: AgentMessage;
+        autoRouted?: boolean;
+      } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        // Non-JSON server error response
+      }
+
+      if (!res.ok || !data.task || !data.message) {
+        const msg =
+          data.error || `服务响应异常 (HTTP ${res.status})，请稍后重试`;
+        setRunError(msg);
+        notify(msg, "error");
         setPrompt(finalPrompt);
         return;
       }
 
-      const updatedTask = data.task as AgentTask;
-      const newMsg = data.message as AgentMessage;
+      const updatedTask = data.task;
+      const newMsg = data.message;
       onTaskUpdated(updatedTask);
       setAttachments([]);
 
@@ -528,7 +552,9 @@ export function AgentWorkbenchTab({
         }
       }
     } catch {
-      notify("网络异常，请稍后重试", "error");
+      const msg = "网络连接或服务调用失败，请检查网络后重试";
+      setRunError(msg);
+      notify(msg, "error");
       setPrompt(finalPrompt);
     } finally {
       setRunning(false);
@@ -738,6 +764,20 @@ export function AgentWorkbenchTab({
           })}
         </div>
       </div>
+
+      {/* Inline Error Banner (never fails silently) */}
+      {runError && (
+        <div className="mb-2 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[12px] text-rose-800 flex items-center justify-between gap-2">
+          <span>{runError}</span>
+          <button
+            type="button"
+            onClick={() => setRunError(null)}
+            className="text-rose-500 hover:text-rose-800 p-0.5 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Uploaded Temporary File Chips */}
       {attachments.length > 0 && (

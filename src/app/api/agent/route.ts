@@ -8,7 +8,7 @@ import { buildGroundedFallbackQA, runResearchAI } from "@/lib/ai";
 import {
   buildPptDeckFromMarkdown,
   sanitizePptDeck,
-} from "@/lib/pptx-export";
+} from "@/lib/pptx-sanitize";
 import {
   buildCitations,
   detectSectorFromText,
@@ -78,7 +78,7 @@ function detectDeliveryIntent(prompt: string): {
   }
 
   const wantsCreate =
-    /(做|制作|生成|输出|整理成|写成|撰写|起草|转成|导出|构建|开发|画|绘制|给我一份|来一份|做个|写个|画个)/.test(
+    /(做|制作|生成|输出|出(?:一份|一个|一篇|一张|个|份|套)?|整理成|写成|撰写|起草|转成|导出|构建|开发|画|绘制|给我一份|给一份|来一份|整一份|弄一份|做个|写个|画个)/.test(
       p
     );
 
@@ -113,9 +113,9 @@ function detectDeliveryIntent(prompt: string): {
     return { skill: "image", preferPdf: false, autoRouted: true };
   }
 
-  // 4. PDF / Word / Formal Report or Proposal Document
+  // 4. PDF / Word / Markdown / Formal Report or Proposal Document
   if (
-    /(pdf|word|docx|研究报告|行研报告|深度报告|完整方案|正式方案|方案文档|报告文档|项目方案|调研报告|纪要文档|备忘录)/i.test(
+    /(pdf|word|docx|markdown|md文档|行业研究报告|研究报告|行研报告|深度报告|完整方案|正式方案|方案文档|报告文档|项目方案|调研报告|纪要文档|备忘录)/i.test(
       p
     )
   ) {
