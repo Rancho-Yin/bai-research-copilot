@@ -12,14 +12,26 @@ function extractCleanTitle(prompt: string, fallback: string): string {
   if (guillemet && guillemet[1].trim()) {
     return guillemet[1].trim().slice(0, 42);
   }
-  const cleaned = prompt
+  const stripped = prompt
     .replace(
-      /^(请|帮我|结合知识库(?:底稿|已有底稿)?[，,]?|基于知识库(?:里的)?[^，,]*[，,]?)?(生成|制作|做|写|撰写|画|绘制)(一份|一个|一篇|一张|\d+页)?/g,
+      /^(很好|好的|可以|太好了|行|嗯|对|那|不错|棒|OK)[，,、！!\s]*/i,
       ""
     )
-    .replace(/[，。；：].*$/, "")
+    .replace(
+      /^(请|帮我|麻烦|再|然后|现在|接着|直接)?(把|将)?(我们)?(刚才聊的|刚才这份|刚才的|上面的|上述|这套|这份)?(内容|方案)?/g,
+      ""
+    )
+    .replace(
+      /^(结合知识库(?:底稿|已有底稿)?[，,]?|基于知识库(?:里的)?[^，,]*[，,]?)?(生成|制作|做成|转成|导出|做|写|撰写|起草|画|绘制)(一份|一个|一篇|一张|成|\d+页)?/g,
+      ""
+    )
+    .replace(
+      /(给我下载|给我|下载下来|下载|做成一份.*|生成一份.*|转成.*|导出.*)$/,
+      ""
+    )
     .trim();
-  return (cleaned || fallback).slice(0, 34);
+  const clean = stripped.replace(/[，。；：].*$/, "").trim();
+  return (clean.length >= 4 ? clean : fallback).slice(0, 36);
 }
 
 export function buildFallbackPptDeck(

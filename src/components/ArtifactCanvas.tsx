@@ -1,5 +1,6 @@
 "use client";
 
+import { exportDocumentToPdf, exportPptToPdf } from "@/lib/pdf-export";
 import {
   SOURCE_CHANNEL_META,
   type AgentArtifact,
@@ -17,10 +18,13 @@ import {
   Download,
   ExternalLink,
   Eye,
+  FileDown,
   FilePenLine,
   FileText,
   Globe,
   Image as ImageIcon,
+  Layers,
+  Loader2,
   Presentation,
   X,
 } from "lucide-react";
@@ -29,10 +33,12 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 
 interface ArtifactCanvasProps {
   artifact: AgentArtifact | null;
+  taskArtifacts?: AgentArtifact[];
   citations?: CitationRef[];
   activeCitation: CitationRef | null;
   documents: ResearchDocument[];
   onClose: () => void;
+  onSelectArtifact?: (a: AgentArtifact) => void;
   onSelectCitation: (c: CitationRef | null) => void;
   onOpenInReportWriter?: (
     title: string,
@@ -196,9 +202,13 @@ function SlidePreviewStage({
             slide.bullets.length > 0 &&
             slide.layout !== "two_col" && (
               <ul className="space-y-1.5 text-[11.5px] text-[#374151] list-disc pl-4 leading-snug">
-                {slide.bullets.slice(0, slide.layout === "metrics" ? 2 : 5).map((b, i) => (
-                  <li key={i} className="line-clamp-2">{b}</li>
-                ))}
+                {slide.bullets
+                  .slice(0, slide.layout === "metrics" ? 2 : 5)
+                  .map((b, i) => (
+                    <li key={i} className="line-clamp-2">
+                      {b}
+                    </li>
+                  ))}
               </ul>
             )}
         </div>
@@ -223,17 +233,19 @@ function SlidePreviewStage({
 
 export function ArtifactCanvas({
   artifact,
+  taskArtifacts = [],
   citations = [],
   activeCitation,
   documents,
   onClose,
+  onSelectArtifact,
   onSelectCitation,
   onOpenInReportWriter,
   notify,
 }: ArtifactCanvasProps) {
   const [slideIdx, setSlideIdx] = useState(0);
   const [viewMode, setViewMode] = useState<"preview" | "source">("preview");
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -323,7 +335,7 @@ export function ArtifactCanvas({
 
   async function handleExportPptx() {
     if (!artifact?.ppt) return;
-    setExporting(true);
+    setExporting("pptx");
     try {
       const res = await fetch("/api/artifacts/export-pptx", {
         method: "POST",
@@ -331,27 +343,45 @@ export function ArtifactCanvas({
         body: JSON.stringify({ deck: artifact.ppt }),
       });
       if (!res.ok) {
-        notify("导出 PowerPoint 失败", "error");
+        const err = await res.json().catch(() => ({}));
+        notify(err.error || "导出 PowerPoint 失败", "error");
         return;
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${artifact.ppt.title}_${new Date().toISOString().slice(0, 10)}.pptx`;
+      a.download = `${artifact.ppt.title.replace(/[\\/:*?"<>|]/g, "_")}_${new Date()
+        .toISOString()
+        .slice(0, 10)}.pptx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
       notify("已导出标准 PowerPoint (.pptx) 文件", "success");
+    } catch {
+      notify("导出 PowerPoint 失败，请重试", "error");
     } finally {
-      setExporting(false);
+      setExporting(null);
+    }
+  }
+
+  async function handleExportPptPdf() {
+    if (!artifact?.ppt) return;
+    setExporting("pdf");
+    try {
+      const fileName = await exportPptToPdf(artifact.ppt);
+      notify(`已导出 16:9 高清演示稿 ${fileName}`, "success");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "导出 PDF 失败", "error");
+    } finally {
+      setExporting(null);
     }
   }
 
   async function handleExportDocx() {
     if (!artifact?.document) return;
-    setExporting(true);
+    setExporting("docx");
     try {
       const res = await fetch("/api/artifacts/export-doc", {
         method: "POST",
@@ -359,21 +389,45 @@ export function ArtifactCanvas({
         body: JSON.stringify({ document: artifact.document, citations }),
       });
       if (!res.ok) {
-        notify("导出 Word 失败", "error");
+        const err = await res.json().catch(() => ({}));
+        notify(err.error || "导出 Word 失败", "error");
         return;
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${artifact.document.title}_${new Date().toISOString().slice(0, 10)}.docx`;
+      a.download = `${artifact.document.title.replace(/[\\/:*?"<>|]/g, "_")}_${new Date()
+        .toISOString()
+        .slice(0, 10)}.docx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
       notify("已导出标准 Word (.docx) 文件", "success");
+    } catch {
+      notify("导出 Word 失败，请重试", "error");
     } finally {
-      setExporting(false);
+      setExporting(null);
+    }
+  }
+
+  async function handleExportDocPdf() {
+    if (!artifact?.document) return;
+    setExporting("pdf");
+    try {
+      const fileName = await exportDocumentToPdf({
+        title: artifact.document.title,
+        subtitle: artifact.document.subtitle,
+        sector: artifact.document.sector,
+        markdown: artifact.document.markdown,
+        citations,
+      });
+      notify(`已导出正式排版 PDF 文件 ${fileName}`, "success");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "导出 PDF 失败", "error");
+    } finally {
+      setExporting(null);
     }
   }
 
@@ -385,11 +439,11 @@ export function ArtifactCanvas({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${artifact.webpage.title}.html`;
+    a.download = `${artifact.webpage.title.replace(/[\\/:*?"<>|]/g, "_")}.html`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
     notify("已下载交互网页 .html 文件", "success");
   }
 
@@ -402,12 +456,28 @@ export function ArtifactCanvas({
     window.open(url, "_blank", "noopener,noreferrer");
   }
 
+  function handleDownloadSvgRaw() {
+    if (!artifact?.image?.svg) return;
+    const blob = new Blob([artifact.image.svg], {
+      type: "image/svg+xml;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${artifact.image.title.replace(/[\\/:*?"<>|]/g, "_")}.svg`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    notify("已下载矢量 .svg 源文件", "success");
+  }
+
   function handleDownloadSvgPng() {
     if (!artifact?.image) return;
     if (artifact.image.kind === "raster" && artifact.image.imageUrl) {
       const a = document.createElement("a");
       a.href = artifact.image.imageUrl;
-      a.download = `${artifact.image.title}.png`;
+      a.download = `${artifact.image.title.replace(/[\\/:*?"<>|]/g, "_")}.png`;
       a.click();
       return;
     }
@@ -430,11 +500,11 @@ export function ArtifactCanvas({
           const pngUrl = URL.createObjectURL(pngBlob);
           const a = document.createElement("a");
           a.href = pngUrl;
-          a.download = `${artifact.image!.title}.png`;
+          a.download = `${artifact.image!.title.replace(/[\\/:*?"<>|]/g, "_")}.png`;
           document.body.appendChild(a);
           a.click();
           a.remove();
-          URL.revokeObjectURL(pngUrl);
+          setTimeout(() => URL.revokeObjectURL(pngUrl), 3000);
           notify("已导出 2x 超清 PNG 图片（可直接插入 Word / PPT）", "success");
         }, "image/png");
       }
@@ -468,7 +538,7 @@ export function ArtifactCanvas({
             <TypeIcon className="w-3.5 h-3.5" />
           </div>
           <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-[#111827] truncate max-w-[220px] sm:max-w-[260px]">
+            <div className="text-[13px] font-semibold text-[#111827] truncate max-w-[180px] sm:max-w-[230px]">
               {artifact.title}
             </div>
           </div>
@@ -477,7 +547,7 @@ export function ArtifactCanvas({
         <div className="flex flex-wrap items-center gap-1.5">
           {/* Preview / Source Toggle for Webpage & Image */}
           {(artifact.type === "webpage" || artifact.type === "image") && (
-            <div className="inline-flex rounded-lg bg-[#EEF0F4] p-0.5 mr-1">
+            <div className="inline-flex rounded-lg bg-[#EEF0F4] p-0.5 mr-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode("preview")}
@@ -505,15 +575,34 @@ export function ArtifactCanvas({
 
           {/* Type-specific Export Actions */}
           {artifact.type === "ppt" && (
-            <button
-              type="button"
-              onClick={handleExportPptx}
-              disabled={exporting}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111827] hover:bg-blue-600 text-white text-[12px] font-medium transition cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              {exporting ? "导出中..." : "导出 .pptx"}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleExportPptPdf}
+                disabled={exporting !== null}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#F3F4F6] border border-black/[0.09] text-[#111827] text-[12px] font-medium transition cursor-pointer disabled:opacity-50"
+              >
+                {exporting === "pdf" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5 text-rose-600" />
+                )}
+                {exporting === "pdf" ? "生成中..." : "导出 PDF"}
+              </button>
+              <button
+                type="button"
+                onClick={handleExportPptx}
+                disabled={exporting !== null}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111827] hover:bg-blue-600 text-white text-[12px] font-medium transition cursor-pointer disabled:opacity-50"
+              >
+                {exporting === "pptx" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                {exporting === "pptx" ? "导出中..." : "导出 .pptx"}
+              </button>
+            </>
           )}
 
           {artifact.type === "webpage" && (
@@ -554,24 +643,52 @@ export function ArtifactCanvas({
               )}
               <button
                 type="button"
-                onClick={handleExportDocx}
-                disabled={exporting}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-[12px] font-medium cursor-pointer"
+                onClick={handleExportDocPdf}
+                disabled={exporting !== null}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#111827] hover:bg-rose-600 text-white text-[12px] font-medium transition cursor-pointer disabled:opacity-50"
               >
-                <Download className="w-3.5 h-3.5" />
-                {exporting ? "生成中..." : "导出 Word"}
+                {exporting === "pdf" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5" />
+                )}
+                {exporting === "pdf" ? "生成中..." : "导出 PDF"}
+              </button>
+              <button
+                type="button"
+                onClick={handleExportDocx}
+                disabled={exporting !== null}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D9488] text-white text-[12px] font-medium transition cursor-pointer disabled:opacity-50"
+              >
+                {exporting === "docx" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                {exporting === "docx" ? "生成中..." : "导出 Word"}
               </button>
             </>
           )}
 
           {artifact.type === "image" && (
-            <button
-              type="button"
-              onClick={handleDownloadSvgPng}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111827] hover:bg-blue-600 text-white text-[12px] font-medium cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" /> 导出高清 PNG
-            </button>
+            <>
+              {artifact.image?.svg && (
+                <button
+                  type="button"
+                  onClick={handleDownloadSvgRaw}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#F3F4F6] border border-black/[0.09] text-[#374151] text-[12px] font-medium cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" /> SVG
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleDownloadSvgPng}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#111827] hover:bg-blue-600 text-white text-[12px] font-medium cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> 导出高清 PNG
+              </button>
+            </>
           )}
 
           <button
@@ -584,6 +701,48 @@ export function ArtifactCanvas({
           </button>
         </div>
       </div>
+
+      {/* Multi-Artifact Delivery Switcher (shown whenever this task has >= 2 deliverables) */}
+      {taskArtifacts.length >= 2 && onSelectArtifact && (
+        <div className="px-4 py-2 border-b border-black/[0.06] bg-white flex items-center gap-1.5 overflow-x-auto">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9CA3AF] shrink-0 mr-1">
+            <Layers className="w-3 h-3" />
+            本任务文件 ({taskArtifacts.length})
+          </span>
+          {taskArtifacts.map((item) => {
+            const active = item.id === artifact.id;
+            const labelTag =
+              item.type === "ppt"
+                ? "PPT"
+                : item.type === "webpage"
+                  ? "网页"
+                  : item.type === "image"
+                    ? "配图"
+                    : "文档";
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectArtifact(item)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] transition shrink-0 cursor-pointer ${
+                  active
+                    ? "bg-[#111827] text-white font-semibold"
+                    : "bg-[#F3F4F6] text-[#4B5563] hover:bg-[#E5E7EB]"
+                }`}
+              >
+                <span
+                  className={`text-[10px] font-bold ${
+                    active ? "text-blue-300" : "text-[#6B7280]"
+                  }`}
+                >
+                  {labelTag}
+                </span>
+                <span className="truncate max-w-[120px]">{item.title}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Studio Body */}
       <div className="flex-1 overflow-y-auto bg-[#F4F6FA] p-4 sm:p-5">
@@ -678,12 +837,12 @@ export function ArtifactCanvas({
           </div>
         )}
 
-        {/* 3. DOCUMENT / WORD PREVIEW */}
+        {/* 3. DOCUMENT / WORD / PDF PREVIEW */}
         {artifact.type === "document" && artifact.document && (
           <div className="rounded-xl bg-white border border-black/[0.08] p-6 sm:p-8 shadow-xs">
             <div className="pb-4 mb-5 border-b border-black/[0.07]">
               <div className="text-[11.5px] font-semibold text-blue-600 mb-1">
-                {artifact.document.sector} · 投研文档草稿
+                {artifact.document.sector} · 正式方案与研报草稿
               </div>
               <h2 className="text-[20px] font-bold text-[#111827] leading-snug">
                 {artifact.document.title}

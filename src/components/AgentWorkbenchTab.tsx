@@ -1,5 +1,6 @@
 "use client";
 
+import { exportDocumentToPdf } from "@/lib/pdf-export";
 import {
   ALL_SECTORS,
   SOURCE_CHANNEL_META,
@@ -21,6 +22,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  FileDown,
   FilePenLine,
   FileText,
   Globe,
@@ -259,27 +261,27 @@ function getArtifactBadgeMeta(artifact: AgentArtifact) {
     const count = artifact.ppt?.slides.length || 0;
     return {
       icon: Presentation,
-      label: `${count} 页 16:9 演示文稿 · 支持导出 .pptx`,
+      label: `${count} 页 16:9 演示文稿 · 支持导出 .pptx / .pdf`,
       tag: "PPT",
     };
   }
   if (artifact.type === "webpage") {
     return {
       icon: Globe,
-      label: "可交互单文件 HTML 应用 · 右侧实时运行",
+      label: "可交互单文件 HTML 应用 · 右侧实时运行 · 下载 .html",
       tag: "网页",
     };
   }
   if (artifact.type === "image") {
     return {
       icon: ImageIcon,
-      label: "高清视觉信息图 · 支持一键导出 2x PNG",
+      label: "高清视觉信息图 · 支持一键导出 2x PNG / SVG",
       tag: "配图",
     };
   }
   return {
     icon: FileText,
-    label: "结构化投研文档 · 支持一键导出 Word (.docx)",
+    label: "正式排版方案文档 · 支持导出 PDF (.pdf) / Word (.docx)",
     tag: "文档",
   };
 }
@@ -324,6 +326,7 @@ export function AgentWorkbenchTab({
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [savingCardId, setSavingCardId] = useState<string | null>(null);
+  const [quickExportKey, setQuickExportKey] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scopeRef = useRef<HTMLDivElement | null>(null);
@@ -414,6 +417,15 @@ export function AgentWorkbenchTab({
     [activeTask, activeArtifact?.id]
   );
 
+  const taskArtifacts = useMemo(() => {
+    if (!activeTask) return [];
+    const list: AgentArtifact[] = [];
+    for (const m of activeTask.messages) {
+      if (m.artifact) list.push(m.artifact);
+    }
+    return list;
+  }, [activeTask]);
+
   async function handleAttachFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -452,6 +464,7 @@ export function AgentWorkbenchTab({
     prompt: string;
     skill: AgentSkill;
     useKB?: boolean;
+    sourceContent?: string;
   }) {
     const finalPrompt = (override?.prompt ?? prompt).trim();
     const finalSkill = override?.skill ?? skill;
@@ -491,6 +504,7 @@ export function AgentWorkbenchTab({
           docIds: selectedDocIds,
           attachmentText: attachedText || undefined,
           attachmentNames: attachedNames.length ? attachedNames : undefined,
+          sourceContent: override?.sourceContent || undefined,
           previousArtifact: activeArtifact || undefined,
         }),
       });
@@ -509,6 +523,9 @@ export function AgentWorkbenchTab({
       if (newMsg.artifact) {
         setActiveArtifact(newMsg.artifact);
         setActiveCitation(null);
+        if (data.autoRouted) {
+          notify("已自动识别交付需求，右侧画布已生成可下载成品", "success");
+        }
       }
     } catch {
       notify("网络异常，请稍后重试", "error");
@@ -516,6 +533,76 @@ export function AgentWorkbenchTab({
     } finally {
       setRunning(false);
       setOptimisticUserText(null);
+    }
+  }
+
+  async function handleQuickExportMessagePdf(msg: AgentMessage) {
+    const key = `pdf-${msg.id}`;
+    setQuickExportKey(key);
+    try {
+      const title =
+        msg.artifact?.title ||
+        activeTask?.title ||
+        msg.content.split("\n")[0].replace(/[#*\s]+/g, "").slice(0, 28) ||
+        "AI 沟通方案";
+      const fileName = await exportDocumentToPdf({
+        title,
+        subtitle: "由白同学 AI 全能工作台沟通方案直接导出",
+        sector: msg.citations?.[0]?.sector || "AI",
+        markdown: msg.artifact?.document?.markdown || msg.content,
+        citations: msg.citations || [],
+      });
+      notify(`已直接导出 PDF 文件 ${fileName}`, "success");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "导出 PDF 失败", "error");
+    } finally {
+      setQuickExportKey(null);
+    }
+  }
+
+  async function handleQuickExportMessageDocx(msg: AgentMessage) {
+    const key = `docx-${msg.id}`;
+    setQuickExportKey(key);
+    try {
+      const title =
+        msg.artifact?.title ||
+        activeTask?.title ||
+        msg.content.split("\n")[0].replace(/[#*\s]+/g, "").slice(0, 28) ||
+        "AI 沟通方案";
+      const res = await fetch("/api/artifacts/export-doc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          document: {
+            title,
+            subtitle: "由白同学 AI 全能工作台沟通方案直接导出",
+            sector: msg.citations?.[0]?.sector || "AI",
+            markdown: msg.artifact?.document?.markdown || msg.content,
+          },
+          citations: msg.citations || [],
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        notify(err.error || "导出 Word 失败", "error");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${title.replace(/[\\/:*?"<>|]/g, "_")}_${new Date()
+        .toISOString()
+        .slice(0, 10)}.docx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      notify("已直接导出标准 Word (.docx) 文件", "success");
+    } catch {
+      notify("导出 Word 失败，请重试", "error");
+    } finally {
+      setQuickExportKey(null);
     }
   }
 
@@ -1165,48 +1252,114 @@ export function AgentWorkbenchTab({
                     </div>
                   )}
 
-                  {/* Subtle Actions Row */}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopyText(
-                          msg.id,
-                          msg.artifact?.document?.markdown || msg.content
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#6B7280] hover:text-[#111827] hover:bg-black/[0.04] transition cursor-pointer"
-                    >
-                      {copiedId === msg.id ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                      复制
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingCardId === msg.id}
-                      onClick={() => handleSaveMessageAsCard(msg)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#6B7280] hover:text-[#111827] hover:bg-black/[0.04] transition cursor-pointer"
-                    >
-                      <BookmarkPlus className="w-3.5 h-3.5" />
-                      {savingCardId === msg.id ? "保存中..." : "存为论点卡"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSendToReportWriter(
-                          msg.artifact?.title || activeTask?.title || "AI 投研摘录",
-                          msg.artifact?.document?.markdown || msg.content,
-                          msg.citations || []
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#6B7280] hover:text-[#111827] hover:bg-black/[0.04] transition cursor-pointer"
-                    >
-                      <FilePenLine className="w-3.5 h-3.5" />
-                      送入 Word 精修台
-                    </button>
+                  {/* One-Click Message-to-File Delivery & Utility Row */}
+                  <div className="space-y-2 pt-1">
+                    {!msg.artifact && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] text-[#9CA3AF] mr-0.5">
+                          一键生成文件：
+                        </span>
+                        <button
+                          type="button"
+                          disabled={running}
+                          onClick={() =>
+                            handleRun({
+                              prompt: `请将刚才这份内容整理生成一份专业的 16:9 演示文稿 PPT`,
+                              skill: "ppt",
+                              useKB: false,
+                              sourceContent: msg.content,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-[#111827] hover:text-white border border-black/[0.08] text-[11.5px] font-medium text-[#374151] transition cursor-pointer disabled:opacity-40"
+                        >
+                          <Presentation className="w-3 h-3" /> 转成 PPT
+                        </button>
+                        <button
+                          type="button"
+                          disabled={quickExportKey !== null}
+                          onClick={() => handleQuickExportMessagePdf(msg)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-rose-600 hover:text-white border border-black/[0.08] text-[11.5px] font-medium text-[#374151] transition cursor-pointer disabled:opacity-40"
+                        >
+                          {quickExportKey === `pdf-${msg.id}` ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <FileDown className="w-3 h-3 text-rose-600 group-hover:text-white" />
+                          )}
+                          导出 PDF
+                        </button>
+                        <button
+                          type="button"
+                          disabled={quickExportKey !== null}
+                          onClick={() => handleQuickExportMessageDocx(msg)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-[#0F766E] hover:text-white border border-black/[0.08] text-[11.5px] font-medium text-[#374151] transition cursor-pointer disabled:opacity-40"
+                        >
+                          {quickExportKey === `docx-${msg.id}` ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <FileText className="w-3 h-3 text-teal-700" />
+                          )}
+                          导出 Word
+                        </button>
+                        <button
+                          type="button"
+                          disabled={running}
+                          onClick={() =>
+                            handleRun({
+                              prompt: `请将刚才这份内容制作成一个可交互展示的精美单文件网页`,
+                              skill: "webpage",
+                              useKB: false,
+                              sourceContent: msg.content,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-600 hover:text-white border border-black/[0.08] text-[11.5px] font-medium text-[#374151] transition cursor-pointer disabled:opacity-40"
+                        >
+                          <Globe className="w-3 h-3 text-blue-600" /> 做成网页
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyText(
+                            msg.id,
+                            msg.artifact?.document?.markdown || msg.content
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#6B7280] hover:text-[#111827] hover:bg-black/[0.04] transition cursor-pointer"
+                      >
+                        {copiedId === msg.id ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        复制
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingCardId === msg.id}
+                        onClick={() => handleSaveMessageAsCard(msg)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#6B7280] hover:text-[#111827] hover:bg-black/[0.04] transition cursor-pointer"
+                      >
+                        <BookmarkPlus className="w-3.5 h-3.5" />
+                        {savingCardId === msg.id ? "保存中..." : "存为论点卡"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSendToReportWriter(
+                            msg.artifact?.title || activeTask?.title || "AI 投研摘录",
+                            msg.artifact?.document?.markdown || msg.content,
+                            msg.citations || []
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#6B7280] hover:text-[#111827] hover:bg-black/[0.04] transition cursor-pointer"
+                      >
+                        <FilePenLine className="w-3.5 h-3.5" />
+                        送入 Word 精修台
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1255,12 +1408,17 @@ export function AgentWorkbenchTab({
       {isCanvasOpen && (
         <ArtifactCanvas
           artifact={activeArtifact}
+          taskArtifacts={taskArtifacts}
           citations={activeCanvasCitations}
           activeCitation={activeCitation}
           documents={documents}
           onClose={() => {
             setActiveArtifact(null);
             setActiveCitation(null);
+          }}
+          onSelectArtifact={(a) => {
+            setActiveCitation(null);
+            setActiveArtifact(a);
           }}
           onSelectCitation={(c) => setActiveCitation(c)}
           onOpenInReportWriter={(title, md, cits) =>

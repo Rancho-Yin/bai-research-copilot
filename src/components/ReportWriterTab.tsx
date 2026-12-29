@@ -1,5 +1,6 @@
 "use client";
 
+import { exportDocumentToPdf } from "@/lib/pdf-export";
 import {
   ALL_SECTORS,
   REPORT_TEMPLATES,
@@ -17,6 +18,7 @@ import {
   CheckCircle2,
   Download,
   Eye,
+  FileDown,
   FilePlus2,
   PenLine,
   Plus,
@@ -229,6 +231,30 @@ export function ReportWriterTab({
       notify("标准排版 Word (.docx) 已导出下载", "success");
     } catch {
       notify("Word 导出异常", "error");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleExportPdf() {
+    if (!draft) return;
+    setExporting(true);
+    try {
+      await handleSaveReport(true);
+      const mergedMarkdown = draft.sections
+        .map((s) => `## ${s.title}\n\n${s.content}`)
+        .join("\n\n");
+      const fileName = await exportDocumentToPdf({
+        title: draft.title,
+        subtitle: draft.subtitle,
+        sector: draft.sector,
+        author: draft.author || "白同学",
+        markdown: mergedMarkdown,
+        citations: allReportCitations,
+      });
+      notify(`正式排版 PDF 已导出：${fileName}`, "success");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "PDF 导出异常", "error");
     } finally {
       setExporting(false);
     }
@@ -460,6 +486,16 @@ export function ReportWriterTab({
                 <RotateCcw className="w-3.5 h-3.5" />
               )}
               沉淀入库
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              disabled={exporting}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#111827] hover:bg-rose-600 disabled:bg-black/30 text-white text-[13px] font-medium shadow-xs transition cursor-pointer"
+            >
+              <FileDown className="w-4 h-4" />
+              导出 PDF
             </button>
 
             <button

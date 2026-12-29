@@ -6,6 +6,10 @@ import {
 } from "@/lib/agent-fallbacks";
 import { buildGroundedFallbackQA, runResearchAI } from "@/lib/ai";
 import {
+  buildPptDeckFromMarkdown,
+  sanitizePptDeck,
+} from "@/lib/pptx-export";
+import {
   buildCitations,
   detectSectorFromText,
   formatGroundedContext,
@@ -38,19 +42,132 @@ function tryParseJson<T>(raw: string): T | null {
   const start = fenced.indexOf("{");
   const end = fenced.lastIndexOf("}");
   if (start === -1 || end === -1 || end <= start) return null;
+  const candidate = fenced.slice(start, end + 1);
   try {
-    return JSON.parse(fenced.slice(start, end + 1)) as T;
+    return JSON.parse(candidate) as T;
   } catch {
-    return null;
+    // Repair common LLM JSON hiccups (trailing commas, smart quotes, comments)
+    try {
+      const repaired = candidate
+        .replace(/,\s*([}\]])/g, "$1")
+        .replace(/\/\/[^\n]*/g, "")
+        .replace(/[\u201C\u201D]/g, '"');
+      return JSON.parse(repaired) as T;
+    } catch {
+      return null;
+    }
   }
+}
+
+/**
+ * Natural-language intent detector for general "chat" mode:
+ * Lets the user discuss a plan freely and say "把这个方案做成 PPT / 导出 PDF / 做个网页 / 画张图"
+ * without manually switching the top skill pill!
+ */
+function detectDeliveryIntent(prompt: string): {
+  skill: AgentSkill;
+  preferPdf: boolean;
+  autoRouted: boolean;
+} {
+  const p = prompt.trim();
+  const isQuestionOnly =
+    /^(什么是|怎么用|如何学习|请问.*是什么|区别是什么)/.test(p) &&
+    !/(帮我|给我|生成|制作|做一份|做一个|导出|转成|输出)/.test(p);
+  if (isQuestionOnly) {
+    return { skill: "chat", preferPdf: false, autoRouted: false };
+  }
+
+  const wantsCreate =
+    /(做|制作|生成|输出|整理成|写成|撰写|起草|转成|导出|构建|开发|画|绘制|给我一份|来一份|做个|写个|画个)/.test(
+      p
+    );
+
+  if (!wantsCreate) {
+    return { skill: "chat", preferPdf: false, autoRouted: false };
+  }
+
+  // 1. PPT / Slides
+  if (/(ppt|pptx|幻灯片|演示文稿|路演稿|路演\s*deck|slides)/i.test(p)) {
+    return {
+      skill: "ppt",
+      preferPdf: /pdf/i.test(p),
+      autoRouted: true,
+    };
+  }
+
+  // 2. Interactive Webpage / HTML App
+  if (
+    /(网页|html|交互页面|web\s*应用|在线工具|计算器|测算器|看板|dashboard|落地页|展示页)/i.test(
+      p
+    )
+  ) {
+    return { skill: "webpage", preferPdf: false, autoRouted: true };
+  }
+
+  // 3. Infographic / Diagram / Image
+  if (
+    /(画一张|绘制|信息图|架构图|产业链图|全景图|流程图|配图|海报|示意图|思维导图|生图|生成图片|生成一张图)/.test(
+      p
+    )
+  ) {
+    return { skill: "image", preferPdf: false, autoRouted: true };
+  }
+
+  // 4. PDF / Word / Formal Report or Proposal Document
+  if (
+    /(pdf|word|docx|研究报告|行研报告|深度报告|完整方案|正式方案|方案文档|报告文档|项目方案|调研报告|纪要文档|备忘录)/i.test(
+      p
+    )
+  ) {
+    return {
+      skill: "report",
+      preferPdf: /pdf/i.test(p),
+      autoRouted: true,
+    };
+  }
+
+  return { skill: "chat", preferPdf: false, autoRouted: false };
+}
+
+function buildConversationHistoryContext(
+  task: AgentTask | undefined,
+  explicitSourceContent?: string
+): string {
+  const parts: string[] = [];
+
+  if (explicitSourceContent?.trim()) {
+    parts.push(
+      `【用户指定要转化的核心方案原文（请完整保留关键逻辑、数据与结构）】\n${explicitSourceContent.trim().slice(0, 12000)}`
+    );
+  }
+
+  if (task && task.messages.length > 0) {
+    const recent = task.messages.slice(-12);
+    const lines: string[] = [];
+    let budget = 14000;
+    for (let i = recent.length - 1; i >= 0; i--) {
+      const m = recent[i];
+      const speaker = m.role === "user" ? "白同学" : "AI搭子";
+      const extraDoc = m.artifact?.document?.markdown
+        ? `\n[附已生成文档《${m.artifact.document.title}》]\n${m.artifact.document.markdown.slice(0, 2800)}`
+        : "";
+      const text = `${speaker}：${m.content.slice(0, 2800)}${extraDoc}`;
+      if (budget - text.length < 0 && lines.length > 0) break;
+      lines.unshift(text);
+      budget -= text.length;
+    }
+    if (lines.length > 0) {
+      parts.push(`【完整多轮沟通上下文】\n${lines.join("\n\n")}`);
+    }
+  }
+
+  return parts.join("\n\n");
 }
 
 async function tryGenerateRasterImage(
   prompt: string,
   settings: WorkspaceSettings
 ): Promise<string | null> {
-  // Only attempt raster image generation if user configured a custom OpenAI-compatible key
-  // AND explicitly asks for photographic/illustrative art (not Chinese infographic/architecture)
   const wantsPhoto = /写实|照片|摄影|封面图|插画|海报|人物|风景|3D|油画|水墨|赛博/.test(
     prompt
   );
@@ -58,7 +175,6 @@ async function tryGenerateRasterImage(
     return null;
   }
   const base = settings.customBaseUrl.replace(/\/+$/, "");
-  // DeepSeek official API doesn't support /images/generations
   if (base.includes("api.deepseek.com")) return null;
 
   try {
@@ -104,6 +220,7 @@ export async function POST(req: NextRequest) {
       docIds?: string[];
       attachmentText?: string;
       attachmentNames?: string[];
+      sourceContent?: string;
       previousArtifact?: AgentArtifact | null;
     };
 
@@ -112,27 +229,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "请输入你的任务或问题" }, { status: 400 });
     }
 
-    const skill: AgentSkill = body.skill || "chat";
+    const requestedSkill: AgentSkill = body.skill || "chat";
+    // Auto-route natural delivery requests in general "chat" mode!
+    const detected =
+      requestedSkill === "chat"
+        ? detectDeliveryIntent(prompt)
+        : {
+            skill: requestedSkill,
+            preferPdf: /pdf/i.test(prompt),
+            autoRouted: false,
+          };
+
+    const skill: AgentSkill = detected.skill;
     const isKbSkill = skill === "kb_search" || skill === "compare";
     const useKB = isKbSkill ? true : (body.useKnowledgeBase ?? false);
     const ws = await loadWorkspaceData();
 
-    // Retrieve existing task conversation history for multi-turn continuity
     const existingTask = body.taskId
       ? (ws.tasks || []).find((t) => t.id === body.taskId)
       : undefined;
 
-    const historyText = existingTask
-      ? existingTask.messages
-          .slice(-6)
-          .map(
-            (m) =>
-              `${m.role === "user" ? "白同学" : "AI搭子"}：${m.content.slice(0, 600)}`
-          )
-          .join("\n")
-      : "";
+    const historyText = buildConversationHistoryContext(
+      existingTask,
+      body.sourceContent
+    );
 
-    // Optional Knowledge Base RAG grounding (only runs in kb_search/compare or when user explicitly enabled @知识库)
+    // Optional Knowledge Base RAG grounding
     let citations: CitationRef[] = [];
     let kbContext = "";
     if (useKB) {
@@ -155,17 +277,18 @@ export async function POST(req: NextRequest) {
     const prevArtifactContext = body.previousArtifact
       ? `\n\n【当前画布中已有作品（若用户要求修改/迭代，请在此基础上升级）】\n标题：${body.previousArtifact.title}\n类型：${body.previousArtifact.type}\n${
           body.previousArtifact.ppt
-            ? JSON.stringify(body.previousArtifact.ppt).slice(0, 6000)
+            ? JSON.stringify(body.previousArtifact.ppt).slice(0, 8000)
             : body.previousArtifact.document
-              ? body.previousArtifact.document.markdown.slice(0, 6000)
+              ? body.previousArtifact.document.markdown.slice(0, 8000)
               : body.previousArtifact.webpage
-                ? body.previousArtifact.webpage.html.slice(0, 6000)
+                ? body.previousArtifact.webpage.html.slice(0, 8000)
                 : ""
         }`
       : "";
 
     const detectedSector =
-      citations[0]?.sector || detectSectorFromText(`${prompt} ${attachmentContext}`);
+      citations[0]?.sector ||
+      detectSectorFromText(`${prompt} ${historyText.slice(0, 800)} ${attachmentContext}`);
     const now = new Date().toISOString();
 
     let assistantContent = "";
@@ -176,8 +299,8 @@ export async function POST(req: NextRequest) {
 
     // ==================== SKILL 1: PPT DECK GENERATION ====================
     if (skill === "ppt") {
-      const system = `你是白同学的顶级投行与私募证券路演 PPT 专家。请严格只输出一个合法 JSON 对象（不要任何多余文字或解释），用于生成专业 16:9 演示文稿。
-JSON 结构必须严格如下：
+      const system = `你是白同学的顶级投行与商业路演 PPT 专家。请严格只输出一个合法 JSON 对象（不要输出任何解释文字），用于生成专业 16:9 可编辑演示文稿（同时支持导出 .pptx 与 .pdf）。
+JSON 结构必须严格如下（所有字段值必须为纯字符串或纯字符串数组，禁止在 bullets 中嵌套对象）：
 {
   "title": "主标题（简短有力）",
   "subtitle": "副标题",
@@ -185,45 +308,73 @@ JSON 结构必须严格如下：
   "date": "${now.slice(0, 10)}",
   "sector": "${detectedSector}",
   "slides": [
-    { "id": "s1", "layout": "cover", "eyebrow": "行业路演专题", "title": "...", "subtitle": "..." },
-    { "id": "s2", "layout": "metrics", "eyebrow": "01 · 核心指标", "title": "...", "metrics": [{"label":"...","value":"...","delta":"..."}], "bullets": ["..."], "takeaway": "底部核心结论" },
-    { "id": "s3", "layout": "two_col", "eyebrow": "02 · 多空与逻辑", "title": "...", "leftTitle": "...", "leftBullets": ["..."], "rightTitle": "...", "rightBullets": ["..."], "takeaway": "..." },
-    { "id": "s4", "layout": "table", "eyebrow": "03 · 数据与标的对比", "title": "...", "tableHeaders": ["列1","列2","列3","列4"], "tableRows": [["...","...","...","..."]], "takeaway": "..." },
+    { "id": "s1", "layout": "cover", "eyebrow": "专题路演演示", "title": "...", "subtitle": "..." },
+    { "id": "s2", "layout": "metrics", "eyebrow": "01 · 核心指标", "title": "...", "metrics": [{"label":"...","value":"...","delta":"..."}], "bullets": ["纯字符串要点1","纯字符串要点2"], "takeaway": "底部核心结论" },
+    { "id": "s3", "layout": "two_col", "eyebrow": "02 · 对比与逻辑", "title": "...", "leftTitle": "...", "leftBullets": ["..."], "rightTitle": "...", "rightBullets": ["..."], "takeaway": "..." },
+    { "id": "s4", "layout": "table", "eyebrow": "03 · 数据对比矩阵", "title": "...", "tableHeaders": ["列1","列2","列3","列4"], "tableRows": [["字符串","字符串","字符串","字符串"]], "takeaway": "..." },
     { "id": "s5", "layout": "bullets", "eyebrow": "04 · 深度拆解", "title": "...", "bullets": ["..."], "takeaway": "..." },
-    { "id": "s6", "layout": "summary", "eyebrow": "05 · 投资建议与风险", "title": "...", "bullets": ["..."], "takeaway": "..." }
+    { "id": "s6", "layout": "summary", "eyebrow": "05 · 总结与行动建议", "title": "...", "bullets": ["..."], "takeaway": "..." }
   ]
 }
-要求：生成 6-8 页高信息密度中文幻灯片；优先引用提供的知识库与附件真实数据，禁止胡编具体财报数字。`;
+要求：
+1. 生成 6-8 页高信息密度中文幻灯片；
+2. 如果【完整多轮沟通上下文】或【核心方案原文】中已有讨论过的具体方案、数据或结构，必须完整忠实地整理进幻灯片中；
+3. 如果提供了【知识库原文】或附件，优先采用其中的真实数据，禁止编造具体财报数字。`;
+
+      const fallbackDeck = () => {
+        const topicHint = existingTask?.title
+          ? `${existingTask.title}`
+          : prompt;
+        if (body.sourceContent?.trim()) {
+          const fromMd = buildPptDeckFromMarkdown(
+            body.sourceContent,
+            topicHint,
+            detectedSector
+          );
+          if (fromMd) return fromMd;
+        }
+        return buildFallbackPptDeck(
+          prompt.includes("刚才") || prompt.includes("这套") || prompt.includes("上面")
+            ? topicHint
+            : prompt,
+          detectedSector,
+          citations
+        );
+      };
 
       const aiRes = await runResearchAI({
         task: "outline",
         system,
-        prompt: `任务指令：${prompt}${historyText ? `\n\n对话上下文：\n${historyText}` : ""}${kbContext ? `\n\n【知识库原文】\n${kbContext}` : ""}${attachmentContext}${prevArtifactContext}`,
+        maxOutputTokens: 8192,
+        prompt: `任务指令：${prompt}${historyText ? `\n\n${historyText}` : ""}${kbContext ? `\n\n【知识库原文】\n${kbContext}` : ""}${attachmentContext}${prevArtifactContext}`,
         settings: ws.settings,
-        fallbackText: () =>
-          JSON.stringify(buildFallbackPptDeck(prompt, detectedSector, citations)),
+        fallbackText: () => JSON.stringify(fallbackDeck()),
       });
 
-      const parsedDeck =
-        tryParseJson<PptDeckData>(aiRes.text) ||
-        buildFallbackPptDeck(prompt, detectedSector, citations);
-
-      if (!Array.isArray(parsedDeck.slides) || parsedDeck.slides.length === 0) {
-        parsedDeck.slides = buildFallbackPptDeck(
-          prompt,
-          detectedSector,
-          citations
-        ).slides;
+      const parsedRaw = tryParseJson<PptDeckData>(aiRes.text);
+      let finalDeck: PptDeckData;
+      if (parsedRaw && Array.isArray(parsedRaw.slides) && parsedRaw.slides.length > 0) {
+        finalDeck = sanitizePptDeck(parsedRaw, prompt.slice(0, 32), detectedSector);
+      } else if (aiRes.engine !== "local-rag") {
+        // Real LLM returned non-JSON outline — preserve its real content as slides!
+        finalDeck =
+          buildPptDeckFromMarkdown(aiRes.text, prompt.slice(0, 32), detectedSector) ||
+          sanitizePptDeck(fallbackDeck(), prompt.slice(0, 32), detectedSector);
+      } else {
+        finalDeck = sanitizePptDeck(fallbackDeck(), prompt.slice(0, 32), detectedSector);
       }
 
       artifact = {
         id: `art-ppt-${crypto.randomBytes(4).toString("hex")}`,
         type: "ppt",
-        title: parsedDeck.title || "路演演示文稿",
+        title: finalDeck.title || "路演演示文稿",
         createdAt: now,
-        ppt: parsedDeck,
+        ppt: finalDeck,
       };
-      assistantContent = `已为你生成 **${parsedDeck.slides.length} 页** 16:9 演示文稿《${parsedDeck.title}》。\n\n你可以在右侧画布逐页翻阅预览，点击右上角 **「导出 PowerPoint (.pptx)」** 即可直接下载到 PowerPoint / Keynote / WPS 中编辑；如果想调整某页内容，直接告诉我（例如：“把第 3 页改成更详细的毛利率对比表”）。`;
+      const routeHint = detected.autoRouted
+        ? "（已自动识别你的演示文稿交付需求）"
+        : "";
+      assistantContent = `已为你生成 **${finalDeck.slides.length} 页** 16:9 演示文稿 **《${finalDeck.title}》**${routeHint}。\n\n你可以在右侧画布逐页翻阅预览，点击右上角 **「导出 .pptx」**（可编辑 PowerPoint）或 **「导出 PDF」**（16:9 高清演示稿）直接下载到本地；需要修改任意页面内容，继续对话即可实时更新。`;
       modelUsed = aiRes.modelUsed;
       engine = aiRes.engine;
       notice = aiRes.notice;
@@ -231,16 +382,18 @@ JSON 结构必须严格如下：
 
     // ==================== SKILL 2: INTERACTIVE WEBPAGE ====================
     else if (skill === "webpage") {
-      const system = `你是顶尖全栈交互前端工程师（Linear / Apple / Stripe 级审美）。请根据白同学的需求，输出一个**完整、独立、可直接运行**的单文件 HTML5 交互网页（内联 CSS 与原生 JavaScript，不要依赖任何外部 CDN 或图片 URL，避免国内加载失败）。
+      const system = `你是顶尖全栈交互前端工程师（Linear / Apple / Stripe 级审美）。请根据白同学的沟通方案与需求，输出一个**完整、独立、可直接运行**的单文件 HTML5 交互网页（内联 CSS 与原生 JavaScript，不依赖任何外部 CDN 或外部图片链接）。
 要求：
 1. 视觉风格：极简高级、浅色清爽（#F8F9FB 画布 + 纯白圆角卡片 + 清晰的中文无衬线字体 PingFang SC + 等宽数字 tabular-nums）。
-2. 交互体验：如果是计算器、估值模型、数据看板或对比工具，必须编写真实可交互的滑块、筛选器、动态 SVG 图表或实时重算逻辑。
-3. 请把完整 HTML 代码放在 \`\`\`html ... \`\`\` 代码块中返回。`;
+2. 完整落地交互：如果是计算器、测算器、数据看板、方案展示页或交互工具，必须编写可直接操作运行的滑块、标签切换、表单、动态图表或实时计算逻辑。
+3. 若对话上下文中已有讨论好的方案或数据，请完整融入网页中。
+4. 请将完整 HTML 代码放在 \`\`\`html ... \`\`\` 代码块中返回。`;
 
       const aiRes = await runResearchAI({
         task: "draft_section",
         system,
-        prompt: `网页需求：${prompt}${historyText ? `\n\n对话上下文：\n${historyText}` : ""}${kbContext ? `\n\n【可参考的知识库数据】\n${kbContext}` : ""}${attachmentContext}${prevArtifactContext}`,
+        maxOutputTokens: 8192,
+        prompt: `网页需求：${prompt}${historyText ? `\n\n${historyText}` : ""}${kbContext ? `\n\n【可参考的知识库数据】\n${kbContext}` : ""}${attachmentContext}${prevArtifactContext}`,
         settings: ws.settings,
         fallbackText: () =>
           "```html\n" + buildFallbackWebpage(prompt).html + "\n```",
@@ -265,11 +418,14 @@ JSON 结构必须严格如下：
         createdAt: now,
         webpage: {
           title: webTitle,
-          description: "交互式单文件 HTML 应用，支持右侧实时操作与下载 .html",
+          description: "交互式单文件 HTML 应用，支持右侧实时操作、全屏预览与下载 .html",
           html,
         },
       };
-      assistantContent = `已为你构建交互式网页 **《${webTitle}》**，右侧画布已实时渲染运行！\n\n你可以直接在右侧交互体验、切换查看源码、在新标签页全屏打开或一键下载 \`.html\` 分享给同事。需要增减交互控件或改配色，直接继续对话即可实时迭代。`;
+      const routeHint = detected.autoRouted
+        ? "（已自动识别你的交互网页交付需求）"
+        : "";
+      assistantContent = `已为你构建交互式网页 **《${webTitle}》**${routeHint}，右侧画布已实时渲染运行！\n\n你可以直接在右侧交互操作、点击 **「全屏」** 在独立标签页体验、切换 **「源码」** 复制代码，或点击 **「下载 .html」** 保存到本地双击即用。`;
       modelUsed = aiRes.modelUsed;
       engine = aiRes.engine;
       notice = aiRes.notice;
@@ -297,7 +453,7 @@ JSON 结构必须严格如下：
         modelUsed = "AI Image Engine";
         engine = "custom";
       } else {
-        const system = `你是顶级信息图与商业视觉设计师（麦肯锡 / 华尔街日报 / Apple 信息图风格）。请根据白同学的描述，直接输出一个完整、精美、零错位、零文字重叠的 **1200x680 矢量 SVG 信息图 / 架构图 / 产业链图 / 数据可视化图表**。
+        const system = `你是顶级信息图与商业视觉设计师（麦肯锡 / 华尔街日报 / Apple 信息图风格）。请根据白同学的描述与沟通内容，直接输出一个完整、精美、零错位、零文字重叠的 **1200x680 矢量 SVG 信息图 / 架构图 / 产业链图 / 数据可视化图表**。
 严格规范：
 1. 必须包含 \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680">...</svg>\`。
 2. 字体统一使用 \`font-family="PingFang SC, Microsoft YaHei, sans-serif"\`，字号合理（标题 24-28px、卡片小标 15-17px、正文 12-14px），严禁文字超出矩形边界或重叠。
@@ -307,7 +463,8 @@ JSON 结构必须严格如下：
         const aiRes = await runResearchAI({
           task: "draft_section",
           system,
-          prompt: `画图需求：${prompt}${kbContext ? `\n\n【可参考的知识库数据】\n${kbContext}` : ""}${attachmentContext}`,
+          maxOutputTokens: 8192,
+          prompt: `画图需求：${prompt}${historyText ? `\n\n${historyText}` : ""}${kbContext ? `\n\n【可参考的知识库数据】\n${kbContext}` : ""}${attachmentContext}`,
           settings: ws.settings,
           fallbackText: () =>
             "```svg\n" +
@@ -331,34 +488,53 @@ JSON 结构必须严格如下：
           createdAt: now,
           image: {
             title: fallbackImg.title,
-            caption: "高清晰度矢量图（右侧支持一键导出 2x 高清 PNG 与 SVG，直接插入 Word/PPT）",
+            caption:
+              "高清晰度矢量图（右侧支持一键导出 2x 高清 PNG 与 SVG，直接插入 Word/PPT/PDF）",
             kind: "svg",
             svg,
             promptUsed: prompt,
           },
         };
-        assistantContent = `已为你绘制矢量高清信息图 **《${fallbackImg.title}》**！\n\n右侧画布支持直接查看并 **一键导出 2x 高清 PNG** 或 SVG 源文件，直接粘贴到 Word 报告或路演 PPT 中清晰无锯齿。`;
+        assistantContent = `已为你绘制矢量高清信息图 **《${fallbackImg.title}》**！\n\n右侧画布支持直接查看并 **一键导出 2x 高清 PNG** 或 SVG 源文件，直接粘贴到 Word / PDF 报告或路演 PPT 中清晰无锯齿。`;
         modelUsed = aiRes.modelUsed;
         engine = aiRes.engine;
         notice = aiRes.notice;
       }
     }
 
-    // ==================== SKILL 4: STRUCTURED REPORT / WORD DOCUMENT ====================
+    // ==================== SKILL 4: STRUCTURED REPORT / PDF / WORD DOCUMENT ====================
     else if (skill === "report") {
-      const system = `你是白同学专属的顶级文档与私募证券行研主笔。请根据需求撰写一份结构完整、逻辑严谨、可直接导出为正式 Word (.docx) 的中文专业文档或研究报告。
+      const system = `你是白同学专属的顶级方案主笔与私募证券行研专家。请根据需求与已有沟通内容，撰写一份结构完整、逻辑严谨、可直接导出为正式 **PDF (.pdf)** 与 **Word (.docx)** 的中文专业方案或研究报告。
 规范：
-1. 第一行用 \`# 报告主标题\`，随后用 \`## 一、...\` \`## 二、...\` 划分清晰章节，关键对比数据请整理为规范 Markdown 表格。
-2. 如提供了【知识库原文】，核心数据必须严格源自原文并标注角标 [1]、[2] 等，禁止编造财报数字；如未开启知识库则按通用专业文稿高质量撰写。
-3. 语言凝练专业，适合直接汇报或发送客户/投委会。`;
+1. 第一行用 \`# 文档主标题\`，随后用 \`## 一、...\` \`## 二、...\` 划分清晰章节，关键对比数据整理为规范 Markdown 表格。
+2. 若【完整多轮沟通上下文】中已充分讨论过具体方案，必须完整保留所有关键结论与细节，不要遗漏。
+3. 如提供了【知识库原文】，核心数据严格源自原文并标注角标 [1]、[2]，禁止编造财报数字；如未挂载知识库则按通用专业文档高质量成稿。`;
+
+      const fallbackDoc = () => {
+        const topicHint = existingTask?.title || prompt;
+        const effectivePrompt =
+          prompt.includes("刚才") || prompt.includes("这套") || prompt.includes("上面")
+            ? topicHint
+            : prompt;
+        if (body.sourceContent?.trim()) {
+          return {
+            title: topicHint.slice(0, 32) || "AI 方案文档",
+            subtitle: `${detectedSector} · 支持一键导出 PDF 与 Word`,
+            sector: detectedSector,
+            markdown: body.sourceContent.trim(),
+          };
+        }
+        return buildFallbackDocument(effectivePrompt, detectedSector, citations);
+      };
 
       const aiRes = await runResearchAI({
         task: "draft_section",
         system,
-        prompt: `文档/报告需求：${prompt}${historyText ? `\n\n对话上下文：\n${historyText}` : ""}${kbContext ? `\n\n【知识库原文】\n${kbContext}` : ""}${attachmentContext}${prevArtifactContext}`,
+        maxOutputTokens: 8192,
+        prompt: `文档/报告需求：${prompt}${historyText ? `\n\n${historyText}` : ""}${kbContext ? `\n\n【知识库原文】\n${kbContext}` : ""}${attachmentContext}${prevArtifactContext}`,
         settings: ws.settings,
         fallbackText: () => {
-          const fb = buildFallbackDocument(prompt, detectedSector, citations);
+          const fb = fallbackDoc();
           return `# ${fb.title}\n\n${fb.markdown}`;
         },
       });
@@ -366,8 +542,8 @@ JSON 结构必须严格如下：
       const headingMatch = aiRes.text.match(/^#\s+(.+)$/m);
       const docTitle =
         (headingMatch ? headingMatch[1].trim() : "") ||
-        prompt.slice(0, 30) ||
-        `${detectedSector}专题研究文档`;
+        fallbackDoc().title ||
+        `${detectedSector}专题方案文档`;
       const cleanMd = headingMatch
         ? aiRes.text.replace(/^#\s+.+\n+/, "").trim()
         : aiRes.text;
@@ -379,12 +555,19 @@ JSON 结构必须严格如下：
         createdAt: now,
         document: {
           title: docTitle,
-          subtitle: `${detectedSector} · AI 辅助成稿（支持一键导出 Word .docx）`,
+          subtitle: `${detectedSector} · 支持一键导出正式 PDF (.pdf) 与 Word (.docx)`,
           sector: detectedSector,
           markdown: cleanMd,
         },
       };
-      assistantContent = `已为你起草文档 **《${docTitle}》**，右侧画布已按排版样式呈现。\n\n你可以直接点击右侧 **「导出 Word (.docx)」** 下载正式排版文档，或点击 **「转入 Word 精修台」** 分章节深度润色。`;
+      const routeHint = detected.autoRouted
+        ? detected.preferPdf
+          ? "（已自动识别你的 PDF 文档交付需求）"
+          : "（已自动识别你的正式文档交付需求）"
+        : "";
+      assistantContent = `已为你成稿 **《${docTitle}》**${routeHint}，右侧画布已按机构排版实时呈现。\n\n你可以直接点击右侧右上角的 **「导出 PDF」** 下载正式排版 `.concat(
+        "`.pdf` 文件，或点击 **「导出 Word」** 下载可编辑 `.docx` 文件，也可以点击 **「精修台」** 进入分章节深度润色。"
+      );
       modelUsed = aiRes.modelUsed;
       engine = aiRes.engine;
       notice = aiRes.notice;
@@ -403,22 +586,25 @@ JSON 结构必须严格如下：
 2. 严禁编造原文中不存在的数字；如果知识库未覆盖某项信息，请直接明确告知；
 3. 回答结构清晰（先给核心结论，再按要点或表格拆解）。`
           : kbContext
-            ? `你是白同学的全能 AI 工作搭子（像 ChatGPT / Claude / WorkBuddy 一样，什么都能聊、什么都能干）。当前用户额外挂载了【知识库原文】，如问题涉及其中资料请自然引用并标注 [1][2]；如为通用问题（写邮件、写代码、Excel 公式、翻译、脑暴、生活或商业问题）请直接高效作答。`
-            : `你是白同学的全能 AI 工作搭子（像 ChatGPT / Claude / WorkBuddy 一样，什么都能聊、什么都能干）。擅长通用问答、日常办公写作（邮件/汇报/纪要）、Excel/Python 代码与公式、翻译润色、逻辑推演、商业与二级投研分析。回答自然、清晰、结构化、直奔重点。`;
+            ? `你是白同学的全能 AI 工作搭子（像 ChatGPT / Claude / WorkBuddy 一样，什么都能聊、什么都能干）。当前用户额外挂载了【知识库原文】，如问题涉及其中资料请自然引用并标注 [1][2]；如为通用问题请直接高效作答。注意：本工作台已内置原生文件生成与下载能力（PPT/PDF/Word/网页/配图），不要说“我无法生成文件”，如需生成文件只需提醒用户直接说“生成 PPT/PDF/网页”或点击回复下方的转化按钮即可。`
+            : `你是白同学的全能 AI 工作搭子（像 ChatGPT / Claude / WorkBuddy 一样，什么都能聊、什么都能干）。擅长通用问答、方案共创、邮件写作、Excel/Python 代码与公式、翻译润色、逻辑推演、商业与二级投研分析。回答自然、清晰、结构化、直奔重点。注意：本平台原生支持将沟通方案一键生成可下载的 PPT(.pptx)、PDF(.pdf)、Word(.docx)、交互网页(.html) 和高清配图(.png)，切勿回复“作为文本模型无法生成文件”。`;
 
       const aiRes = await runResearchAI({
         task: isCompare ? "compare" : "qa",
         system,
-        prompt: `${historyText ? `【历史对话】\n${historyText}\n\n` : ""}白同学：${prompt}${kbContext ? `\n\n【知识库原文片段】\n${kbContext}` : ""}${attachmentContext}`,
+        maxOutputTokens: 6144,
+        prompt: `${historyText ? `${historyText}\n\n` : ""}白同学：${prompt}${kbContext ? `\n\n【知识库原文片段】\n${kbContext}` : ""}${attachmentContext}`,
         settings: ws.settings,
         fallbackText: () => {
           if (!useKB && !isKbSearch && !isCompare) {
             return [
-              `已收到你的通用指令：**「${prompt.slice(0, 80)}${prompt.length > 80 ? "..." : ""}」**`,
+              `### 围绕「${prompt.slice(0, 60)}」的初步方案思路`,
               ``,
-              `当前工作台处于**通用模式**（未绑定本地知识库，支持自由聊任何话题、写邮件、写代码、做策划与日常办公）。`,
+              `1. **核心目标拆解**：先明确目标受众、核心结论与关键衡量指标，形成 3 段式金字塔表达结构；`,
+              `2. **落地执行路径**：按「背景与痛点 → 核心方案与数据对比 → 阶段里程碑与风险边界」逐层推进；`,
+              `3. **一键生成交付文件**：你可以直接点击本条回复下方的 **「转成 PPT」「导出 PDF」「导出 Word」「做成网页」**，或在对话框直接说「把这个方案生成 PPT / PDF 下载给我」，系统会自动在右侧画布实时生成并提供真文件下载。`,
               ``,
-              `> 💡 检测到暂未配置实时大模型 API Key，因此暂时无法进行开放式实时对话。前往左下角 **「连接与设置」** 填入 DeepSeek / 通义千问 / Kimi 的 API Key（10 秒即配即用），即可开启像 ChatGPT 一样的全能实时对话；你也可以现在直接切换上方的 **「做 PPT / 做网页 / 画图 / 文档检索」** 体验离线实时预览与导出！`,
+              `> 💡 提示：当前尚未配置实时大模型 API Key，前往左下角 **「连接与设置」** 填入 DeepSeek / 通义千问 / Kimi 的 Key 后，即可解锁全能实时深度对话与定制化文件生成。`,
             ].join("\n");
           }
           return buildGroundedFallbackQA(
@@ -440,7 +626,9 @@ JSON 结构必须严格如下：
       role: "user",
       skill,
       content: prompt,
-      attachmentNames: body.attachmentNames?.length ? body.attachmentNames : undefined,
+      attachmentNames: body.attachmentNames?.length
+        ? body.attachmentNames
+        : undefined,
       createdAt: now,
     };
 
@@ -457,7 +645,6 @@ JSON 结构必须严格如下：
       createdAt: new Date().toISOString(),
     };
 
-    // Persist task thread in cloud Private Blob storage
     const { result: savedTask } = await updateWorkspaceData((data) => {
       if (!Array.isArray(data.tasks)) data.tasks = [];
       let task = body.taskId
@@ -481,19 +668,24 @@ JSON 结构必须严格如下：
         task.skill = skill;
         task.useKnowledgeBase = useKB;
         task.updatedAt = now;
-        // Move active task to top
         data.tasks = [task, ...data.tasks.filter((t) => t.id !== task!.id)];
       }
       return task;
     });
 
-    metric("agent.task_run", 1, { skill, outcome: "success" });
+    metric("agent.task_run", 1, {
+      skill,
+      auto_routed: String(detected.autoRouted),
+      outcome: "success",
+    });
     metric("agent.duration_ms", performance.now() - startedAt, { skill });
 
     return NextResponse.json({
       ok: true,
       task: savedTask,
       message: assistantMsg,
+      resolvedSkill: skill,
+      autoRouted: detected.autoRouted,
     });
   } catch (err) {
     metric("agent.task_run", 1, { outcome: "error" });

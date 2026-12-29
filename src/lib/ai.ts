@@ -63,6 +63,7 @@ export async function runResearchAI(params: {
   system: string;
   prompt: string;
   settings: WorkspaceSettings;
+  maxOutputTokens?: number;
   fallbackText: () => string;
 }): Promise<AiExecutionResult> {
   const startedAt = performance.now();
@@ -73,7 +74,8 @@ export async function runResearchAI(params: {
       model: resolved.model,
       system: params.system,
       prompt: params.prompt,
-      temperature: 0.2,
+      temperature: 0.25,
+      maxOutputTokens: params.maxOutputTokens ?? 8192,
     });
 
     metric("research_ai.requests", 1, {
