@@ -160,12 +160,110 @@ export interface WorkspaceSettings {
   reportFooterText: string;
 }
 
+export type AgentSkill =
+  | "chat"
+  | "ppt"
+  | "report"
+  | "webpage"
+  | "image"
+  | "compare";
+
+export interface PptMetricItem {
+  label: string;
+  value: string;
+  delta?: string;
+}
+
+export interface PptSlideSpec {
+  id: string;
+  layout: "cover" | "bullets" | "metrics" | "table" | "two_col" | "summary";
+  eyebrow?: string;
+  title: string;
+  subtitle?: string;
+  bullets?: string[];
+  metrics?: PptMetricItem[];
+  tableHeaders?: string[];
+  tableRows?: string[][];
+  leftTitle?: string;
+  leftBullets?: string[];
+  rightTitle?: string;
+  rightBullets?: string[];
+  takeaway?: string;
+}
+
+export interface PptDeckData {
+  title: string;
+  subtitle: string;
+  author: string;
+  date: string;
+  sector?: Sector;
+  slides: PptSlideSpec[];
+}
+
+export interface DocumentArtifactData {
+  title: string;
+  subtitle: string;
+  sector: Sector;
+  markdown: string;
+}
+
+export interface WebpageArtifactData {
+  title: string;
+  description: string;
+  html: string;
+}
+
+export interface ImageArtifactData {
+  title: string;
+  caption: string;
+  kind: "svg" | "raster";
+  svg?: string;
+  imageUrl?: string; // data URL or remote URL
+  promptUsed?: string;
+}
+
+export interface AgentArtifact {
+  id: string;
+  type: "ppt" | "webpage" | "document" | "image";
+  title: string;
+  createdAt: string;
+  ppt?: PptDeckData;
+  webpage?: WebpageArtifactData;
+  document?: DocumentArtifactData;
+  image?: ImageArtifactData;
+}
+
+export interface AgentMessage {
+  id: string;
+  role: "user" | "assistant";
+  skill: AgentSkill;
+  content: string;
+  citations?: CitationRef[];
+  artifact?: AgentArtifact;
+  attachmentNames?: string[];
+  modelUsed?: string;
+  engine?: string;
+  notice?: string;
+  createdAt: string;
+}
+
+export interface AgentTask {
+  id: string;
+  title: string;
+  skill: AgentSkill;
+  useKnowledgeBase: boolean;
+  messages: AgentMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface WorkspaceData {
   version: number;
   documents: ResearchDocument[];
   briefs: FrontierBrief[];
   cards: ResearchCard[];
   reports: ResearchReport[];
+  tasks?: AgentTask[];
   settings: WorkspaceSettings;
 }
 

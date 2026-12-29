@@ -26,6 +26,7 @@ export function createInitialSeedData(): WorkspaceData {
       reportHeaderText: "私募证券内部投研报告 · 仅供内部投委会参考",
       reportFooterText: "白同学投研工作台生成 · 所有数据均已标注来源与页码",
     },
+    tasks: [],
     documents: [
       {
         id: "doc-ai-optics-01",

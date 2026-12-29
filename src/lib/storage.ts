@@ -43,6 +43,7 @@ export async function loadWorkspaceData(): Promise<WorkspaceData> {
         const text = await streamToText(result.stream);
         const parsed = JSON.parse(text) as WorkspaceData;
         if (parsed && Array.isArray(parsed.documents)) {
+          if (!Array.isArray(parsed.tasks)) parsed.tasks = [];
           return parsed;
         }
       }
@@ -59,6 +60,7 @@ export async function loadWorkspaceData(): Promise<WorkspaceData> {
     const raw = await readFile(LOCAL_STATE_PATH, "utf-8");
     const parsed = JSON.parse(raw) as WorkspaceData;
     if (parsed && Array.isArray(parsed.documents)) {
+      if (!Array.isArray(parsed.tasks)) parsed.tasks = [];
       return parsed;
     }
   } catch {

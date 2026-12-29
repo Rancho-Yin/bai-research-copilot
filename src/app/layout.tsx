@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "白同学 · 私募证券投研工作台",
+  title: "白同学 · AI 全能投研工作台",
   description:
-    "静谧、专注、可溯源的私募证券 AI 投研工作台 — 覆盖 AI、硬科技、医药、新能源、消费五大赛道，支持页码级溯源与标准 Word 报告导出。",
+    "WorkBuddy / ChatGPT / Canvas 级全能 AI 投研工作台 — 一站式做路演 PPT、写深度 Word 报告、做交互网页、画高清信息图，并支持私募证券五大赛道 @知识库 页码级溯源。",
 };
 
 export default function RootLayout({

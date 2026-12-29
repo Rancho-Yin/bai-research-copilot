@@ -1,6 +1,8 @@
 "use client";
 
 import type {
+  AgentSkill,
+  AgentTask,
   CitationRef,
   FrontierBrief,
   ResearchCard,
@@ -14,19 +16,24 @@ import {
   LogOut,
   Menu,
   Newspaper,
-  Search,
+  Plus,
   Settings,
+  Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import {
+  AgentWorkbenchTab,
+  getSkillIconComponent,
+} from "./AgentWorkbenchTab";
 import { FrontierTab } from "./FrontierTab";
 import { LibraryTab } from "./LibraryTab";
-import { QaCompareTab } from "./QaCompareTab";
 import { ReportWriterTab } from "./ReportWriterTab";
 import { SettingsTab } from "./SettingsTab";
 
-type ActiveTab = "qa" | "frontier" | "library" | "report" | "settings";
+type ActiveTab = "agent" | "frontier" | "library" | "report" | "settings";
 
 interface WorkspaceMeta {
   storageMode: string;
@@ -42,15 +49,23 @@ interface WorkspacePayload extends WorkspaceData {
 
 export function WorkspaceShell() {
   const router = useRouter();
-  const [tab, setTab] = useState<ActiveTab>("qa");
+  const [tab, setTab] = useState<ActiveTab>("agent");
   const [workspace, setWorkspace] = useState<WorkspacePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Active multi-turn Agent task thread
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+
   // Cross-tab handoff states
-  const [qaInitDocIds, setQaInitDocIds] = useState<string[]>([]);
-  const [qaInitMode, setQaInitMode] = useState<"qa" | "compare">("qa");
-  const [qaInitPrompt, setQaInitPrompt] = useState("");
+  const [agentLaunchConfig, setAgentLaunchConfig] = useState<{
+    prompt?: string;
+    skill?: AgentSkill;
+    docIds?: string[];
+    useKnowledgeBase?: boolean;
+    nonce: number;
+  } | null>(null);
+
   const [pendingReportInsert, setPendingReportInsert] = useState<{
     title: string;
     content: string;
@@ -84,6 +99,7 @@ export function WorkspaceShell() {
         return;
       }
       const data = (await res.json()) as WorkspacePayload;
+      if (!Array.isArray(data.tasks)) data.tasks = [];
       setWorkspace(data);
     } catch {
       notify("加载云端工作台失败，请刷新重试", "error");
@@ -102,13 +118,39 @@ export function WorkspaceShell() {
     router.refresh();
   }
 
+  function handleStartNewTask() {
+    setActiveTaskId(null);
+    setTab("agent");
+    setMobileMenuOpen(false);
+  }
+
+  function handleSelectTask(taskId: string) {
+    setActiveTaskId(taskId);
+    setTab("agent");
+    setMobileMenuOpen(false);
+  }
+
+  async function handleDeleteTask(taskId: string, e: React.MouseEvent) {
+    e.stopPropagation();
+    setWorkspace((prev) =>
+      prev
+        ? { ...prev, tasks: (prev.tasks || []).filter((t) => t.id !== taskId) }
+        : prev
+    );
+    if (activeTaskId === taskId) setActiveTaskId(null);
+    await fetch(`/api/tasks?id=${encodeURIComponent(taskId)}`, {
+      method: "DELETE",
+    });
+    notify("已删除历史任务", "info");
+  }
+
   const primaryNav: Array<{
     id: ActiveTab;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     count?: number;
   }> = [
-    { id: "qa", label: "溯源问答", icon: Search },
+    { id: "agent", label: "AI 全能搭子", icon: Sparkles },
     {
       id: "frontier",
       label: "今日早报",
@@ -123,7 +165,7 @@ export function WorkspaceShell() {
     },
     {
       id: "report",
-      label: "Word 行研",
+      label: "Word 精修台",
       icon: FilePenLine,
       count: workspace?.reports.length,
     },
@@ -137,146 +179,216 @@ export function WorkspaceShell() {
             白
           </div>
           <span className="text-[13px] text-[#6B7280] font-medium">
-            正在进入投研空间...
+            正在进入全能投研空间...
           </span>
         </div>
       </div>
     );
   }
 
+  const tasks = workspace.tasks || [];
+  const activeTask: AgentTask | null = activeTaskId
+    ? tasks.find((t) => t.id === activeTaskId) || null
+    : null;
   const sampleCount = workspace.documents.filter((d) => d.isSample).length;
 
-  return (
-    <div className="min-h-screen flex bg-[#F8F9FB] text-[#111827]">
-      {/* Calm Light Desktop Left Rail (Linear / Notion / Claude style) */}
-      <aside className="hidden lg:flex w-[226px] shrink-0 bg-[#F3F4F7] border-r border-black/[0.06] flex-col justify-between px-3 py-4 sticky top-0 h-screen select-none">
-        <div className="space-y-6">
-          {/* Brand Identity */}
+  const renderSidebarContent = () => (
+    <>
+      <div className="flex flex-col min-h-0 flex-1 space-y-5">
+        {/* Brand Identity + New Task CTA */}
+        <div className="space-y-3 shrink-0">
           <div className="px-2 pt-0.5 flex items-center gap-2.5">
             <div className="w-7 h-7 rounded-lg bg-[#111827] text-white flex items-center justify-center text-[13px] font-bold shadow-xs shrink-0">
               白
             </div>
             <div className="min-w-0">
               <div className="text-[13.5px] font-semibold text-[#111827] tracking-[-0.015em] leading-tight truncate">
-                白同学投研
+                白同学 AI 工作台
               </div>
               <div className="text-[11px] text-[#6B7280] leading-tight mt-0.5">
-                私募证券 · 云端空间
+                私募投研 · 全能搭子
               </div>
             </div>
           </div>
 
-          {/* Primary Navigation */}
-          <nav className="space-y-1">
-            <div className="px-2.5 pb-1 text-[11px] font-medium text-[#9CA3AF] tracking-wide">
-              工作区
-            </div>
-            {primaryNav.map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`w-full px-2.5 py-2 rounded-[10px] text-[13.5px] transition flex items-center justify-between cursor-pointer ${
-                    active
-                      ? "bg-white text-[#111827] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)] border border-black/[0.06]"
-                      : "text-[#4B5563] font-medium hover:bg-black/[0.04] hover:text-[#111827] border border-transparent"
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon
-                      className={`w-[16px] h-[16px] ${
-                        active ? "text-[#111827]" : "text-[#6B7280]"
-                      }`}
-                    />
-                    {item.label}
-                  </span>
-                  {item.count !== undefined && (
-                    <span
-                      className={`text-[11px] tabular-nums ${
-                        active ? "text-[#6B7280]" : "text-[#9CA3AF]"
-                      }`}
-                    >
-                      {item.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Subtle Sector Quick Summary */}
-          <div className="px-2.5 pt-2 border-t border-black/[0.05]">
-            <div className="text-[11px] font-medium text-[#9CA3AF] mb-2">
-              核心覆盖赛道
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { name: "AI", dot: "bg-blue-500" },
-                { name: "硬科技", dot: "bg-indigo-500" },
-                { name: "医药", dot: "bg-emerald-500" },
-                { name: "新能源", dot: "bg-teal-500" },
-                { name: "消费", dot: "bg-amber-500" },
-              ].map((s) => (
-                <span
-                  key={s.name}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/75 border border-black/[0.05] text-[11px] text-[#4B5563]"
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
-                  {s.name}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Settings & Profile */}
-        <div className="space-y-1.5 pt-3 border-t border-black/[0.06]">
           <button
             type="button"
-            onClick={() => setTab("settings")}
-            className={`w-full px-2.5 py-2 rounded-[10px] text-[13px] transition flex items-center justify-between cursor-pointer ${
-              tab === "settings"
-                ? "bg-white text-[#111827] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)] border border-black/[0.06]"
-                : "text-[#4B5563] font-medium hover:bg-black/[0.04] hover:text-[#111827] border border-transparent"
-            }`}
+            onClick={handleStartNewTask}
+            className="w-full py-2 px-3 rounded-[11px] bg-white hover:bg-[#111827] text-[#111827] hover:text-white border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.04)] text-[13px] font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <span className="flex items-center gap-2.5">
-              <Settings className="w-[15px] h-[15px] text-[#6B7280]" />
-              连接与设置
-            </span>
-            {!workspace.meta.hasCustomApiKey && (
-              <span
-                className="w-2 h-2 rounded-full bg-amber-500"
-                title="点击配置 AI API Key"
-              />
-            )}
+            <Plus className="w-4 h-4" />
+            新建任务
           </button>
+        </div>
 
-          <div className="px-2.5 py-2 flex items-center justify-between rounded-[10px] hover:bg-black/[0.03] transition">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <span className="text-[12.5px] font-medium text-[#374151] truncate">
-                白同学 · 云端已加密
+        {/* Primary Workspace Navigation */}
+        <nav className="space-y-1 shrink-0">
+          <div className="px-2.5 pb-1 text-[11px] font-medium text-[#9CA3AF] tracking-wide">
+            工作区
+          </div>
+          {primaryNav.map((item) => {
+            const Icon = item.icon;
+            const active =
+              tab === item.id && (item.id !== "agent" || activeTaskId === null);
+            const isAgentWithHistory = item.id === "agent" && tab === "agent";
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id === "agent") {
+                    setActiveTaskId(null);
+                  }
+                  setTab(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full px-2.5 py-2 rounded-[10px] text-[13.5px] transition flex items-center justify-between cursor-pointer ${
+                  active || (isAgentWithHistory && !activeTaskId)
+                    ? "bg-white text-[#111827] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)] border border-black/[0.06]"
+                    : "text-[#4B5563] font-medium hover:bg-black/[0.04] hover:text-[#111827] border border-transparent"
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon
+                    className={`w-[16px] h-[16px] ${
+                      active || isAgentWithHistory
+                        ? "text-[#111827]"
+                        : "text-[#6B7280]"
+                    }`}
+                  />
+                  {item.label}
+                </span>
+                {item.count !== undefined && (
+                  <span
+                    className={`text-[11px] tabular-nums ${
+                      active ? "text-[#6B7280]" : "text-[#9CA3AF]"
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Persistent Recent Tasks List (WorkBuddy / ChatGPT / Codex style) */}
+        <div className="flex-1 min-h-0 flex flex-col pt-2 border-t border-black/[0.06]">
+          <div className="px-2.5 pb-1.5 flex items-center justify-between shrink-0">
+            <span className="text-[11px] font-medium text-[#9CA3AF]">
+              最近任务
+            </span>
+            {tasks.length > 0 && (
+              <span className="text-[10.5px] text-[#9CA3AF] tabular-nums">
+                {tasks.length}
               </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="安全退出登录"
-              className="p-1 rounded-md text-[#9CA3AF] hover:text-[#111827] hover:bg-black/[0.05] transition cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto space-y-0.5 pr-0.5">
+            {tasks.length === 0 ? (
+              <div className="px-2.5 py-2 text-[11.5px] text-[#9CA3AF] leading-relaxed">
+                做 PPT、做网页、画图或深度问答后，历史任务会自动保存在云端。
+              </div>
+            ) : (
+              tasks.map((t) => {
+                const SkillIcon = getSkillIconComponent(t.skill);
+                const selected = tab === "agent" && activeTaskId === t.id;
+                return (
+                  <div
+                    key={t.id}
+                    onClick={() => handleSelectTask(t.id)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleSelectTask(t.id);
+                    }}
+                    className={`group w-full px-2.5 py-2 rounded-[9px] text-[12.5px] transition flex items-center justify-between gap-2 cursor-pointer ${
+                      selected
+                        ? "bg-white text-[#111827] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.05)] border border-black/[0.06]"
+                        : "text-[#4B5563] hover:bg-black/[0.04] hover:text-[#111827] border border-transparent"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <SkillIcon
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          selected ? "text-blue-600" : "text-[#9CA3AF]"
+                        }`}
+                      />
+                      <span className="truncate">{t.title}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteTask(t.id, e)}
+                      title="删除任务"
+                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-black/[0.07] text-[#9CA3AF] hover:text-rose-600 transition shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
+      </div>
+
+      {/* Bottom Settings & Profile */}
+      <div className="space-y-1.5 pt-3 border-t border-black/[0.06] shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            setTab("settings");
+            setMobileMenuOpen(false);
+          }}
+          className={`w-full px-2.5 py-2 rounded-[10px] text-[13px] transition flex items-center justify-between cursor-pointer ${
+            tab === "settings"
+              ? "bg-white text-[#111827] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.06)] border border-black/[0.06]"
+              : "text-[#4B5563] font-medium hover:bg-black/[0.04] hover:text-[#111827] border border-transparent"
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <Settings className="w-[15px] h-[15px] text-[#6B7280]" />
+            连接与设置
+          </span>
+          {!workspace.meta.hasCustomApiKey && (
+            <span
+              className="w-2 h-2 rounded-full bg-amber-500"
+              title="点击配置 AI API Key"
+            />
+          )}
+        </button>
+
+        <div className="px-2.5 py-2 flex items-center justify-between rounded-[10px] hover:bg-black/[0.03] transition">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+            <span className="text-[12.5px] font-medium text-[#374151] truncate">
+              白同学 · 云端已加密
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="安全退出登录"
+            className="p-1 rounded-md text-[#9CA3AF] hover:text-[#111827] hover:bg-black/[0.05] transition cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-[#F8F9FB] text-[#111827]">
+      {/* Calm Light Desktop Left Rail (WorkBuddy / ChatGPT / Linear style) */}
+      <aside className="hidden lg:flex w-[244px] shrink-0 bg-[#F3F4F7] border-r border-black/[0.06] flex-col justify-between px-3 py-4 sticky top-0 h-screen select-none">
+        {renderSidebarContent()}
       </aside>
 
       {/* Main Fluid Content Area */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        {/* Compact Mobile Top Bar Only */}
+        {/* Compact Mobile Top Bar */}
         <header className="lg:hidden sticky top-0 z-30 bg-[#F8F9FB]/90 backdrop-blur-md border-b border-black/[0.06] px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <button
@@ -292,62 +404,27 @@ export function WorkspaceShell() {
                 : primaryNav.find((n) => n.id === tab)?.label}
             </span>
           </div>
-          <span className="text-[11.5px] font-medium text-[#6B7280]">
-            白同学投研
-          </span>
+          <button
+            type="button"
+            onClick={handleStartNewTask}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111827] text-white text-[12px] font-medium"
+          >
+            <Plus className="w-3.5 h-3.5" /> 新任务
+          </button>
         </header>
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 lg:hidden flex">
-            <div className="w-64 bg-[#F3F4F7] border-r border-black/[0.08] p-4 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-[14px] font-semibold text-[#111827]">
-                    白同学投研
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="p-1 text-[#6B7280]"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-                <nav className="space-y-1">
-                  {[
-                    ...primaryNav,
-                    { id: "settings" as const, label: "连接与设置", icon: Settings },
-                  ].map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setTab(item.id);
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`w-full text-left px-3 py-2.5 rounded-xl text-[13.5px] font-medium flex items-center gap-2.5 ${
-                          tab === item.id
-                            ? "bg-white text-[#111827] font-semibold shadow-xs"
-                            : "text-[#4B5563]"
-                        }`}
-                      >
-                        <Icon className="w-4 h-4" />
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
+            <div className="w-68 bg-[#F3F4F7] border-r border-black/[0.08] p-4 flex flex-col justify-between relative">
               <button
                 type="button"
-                onClick={handleLogout}
-                className="px-3 py-2 rounded-xl text-[13px] text-[#4B5563] flex items-center gap-2"
+                onClick={() => setMobileMenuOpen(false)}
+                className="absolute top-3.5 right-3 p-1 text-[#6B7280]"
               >
-                <LogOut className="w-4 h-4" /> 安全退出
+                <X className="w-5 h-5" />
               </button>
+              {renderSidebarContent()}
             </div>
             <div
               className="flex-1 bg-black/25 backdrop-blur-xs"
@@ -357,21 +434,32 @@ export function WorkspaceShell() {
         )}
 
         {/* Active Workspace Canvas */}
-        <main className="flex-1 px-4 sm:px-7 lg:px-10 py-6 lg:py-8 max-w-[1440px] w-full mx-auto">
-          {tab === "qa" && (
-            <QaCompareTab
+        <main className="flex-1 px-4 sm:px-7 lg:px-9 py-6 lg:py-7 max-w-[1520px] w-full mx-auto">
+          {tab === "agent" && (
+            <AgentWorkbenchTab
               documents={workspace.documents}
+              activeTask={activeTask}
               briefCount={workspace.briefs.length}
               hasCustomApiKey={workspace.meta.hasCustomApiKey}
-              initialSelectedDocIds={qaInitDocIds}
-              initialMode={qaInitMode}
-              initialPrompt={qaInitPrompt}
+              launchConfig={agentLaunchConfig}
+              onLaunchConsumed={() => setAgentLaunchConfig(null)}
+              onTaskUpdated={(savedTask) => {
+                setActiveTaskId(savedTask.id);
+                setWorkspace((prev) => {
+                  if (!prev) return prev;
+                  const others = (prev.tasks || []).filter(
+                    (t) => t.id !== savedTask.id
+                  );
+                  return { ...prev, tasks: [savedTask, ...others] };
+                });
+              }}
+              onNewTask={handleStartNewTask}
               onCardCreated={(card: ResearchCard) =>
                 setWorkspace((prev) =>
                   prev ? { ...prev, cards: [card, ...prev.cards] } : prev
                 )
               }
-              onSendAnswerToReport={(title, content, citations) => {
+              onSendToReportWriter={(title, content, citations) => {
                 setPendingReportInsert({
                   title,
                   content,
@@ -430,12 +518,15 @@ export function WorkspaceShell() {
                 });
               }}
               onAskAboutBrief={(brief) => {
-                setQaInitMode("qa");
-                setQaInitDocIds([]);
-                setQaInitPrompt(
-                  `结合知识库已有底稿，评估这条前沿动态的影响与标的弹性：${brief.title}`
-                );
-                setTab("qa");
+                setActiveTaskId(null);
+                setAgentLaunchConfig({
+                  skill: "chat",
+                  docIds: [],
+                  useKnowledgeBase: true,
+                  prompt: `结合知识库已有底稿，评估这条前沿动态的影响与标的弹性：${brief.title}`,
+                  nonce: Date.now(),
+                });
+                setTab("agent");
               }}
               notify={notify}
             />
@@ -468,14 +559,18 @@ export function WorkspaceShell() {
                 )
               }
               onJumpToQaWithDocs={(docIds, mode) => {
-                setQaInitDocIds(docIds);
-                setQaInitMode(mode);
-                setQaInitPrompt(
-                  mode === "compare"
-                    ? "横向对比所选文档的核心逻辑、关键盈利/空间数据与主要分歧点。"
-                    : ""
-                );
-                setTab("qa");
+                setActiveTaskId(null);
+                setAgentLaunchConfig({
+                  skill: mode === "compare" ? "compare" : "chat",
+                  docIds,
+                  useKnowledgeBase: true,
+                  prompt:
+                    mode === "compare"
+                      ? "横向对比所选文档的核心逻辑、关键盈利/空间数据与主要分歧点。"
+                      : "",
+                  nonce: Date.now(),
+                });
+                setTab("agent");
               }}
               notify={notify}
             />
