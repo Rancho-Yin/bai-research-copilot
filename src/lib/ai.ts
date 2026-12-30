@@ -63,6 +63,7 @@ export async function runResearchAI(params: {
   system: string;
   prompt: string;
   settings: WorkspaceSettings;
+  temperature?: number;
   maxOutputTokens?: number;
   fallbackText: () => string;
 }): Promise<AiExecutionResult> {
@@ -74,7 +75,7 @@ export async function runResearchAI(params: {
       model: resolved.model,
       system: params.system,
       prompt: params.prompt,
-      temperature: 0.25,
+      temperature: params.temperature ?? 0.25,
       maxOutputTokens: params.maxOutputTokens ?? 8192,
     });
 

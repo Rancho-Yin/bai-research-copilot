@@ -242,7 +242,8 @@ export async function POST(req: NextRequest) {
 
     const skill: AgentSkill = detected.skill;
     const isKbSkill = skill === "kb_search" || skill === "compare";
-    const useKB = isKbSkill ? true : (body.useKnowledgeBase ?? false);
+    const useKB =
+      skill === "mood" ? false : isKbSkill ? true : (body.useKnowledgeBase ?? false);
     const ws = await loadWorkspaceData();
 
     const existingTask = body.taskId
@@ -573,7 +574,43 @@ JSON 结构必须严格如下（所有字段值必须为纯字符串或纯字符
       notice = aiRes.notice;
     }
 
-    // ==================== SKILL 5, 6 & 7: GENERAL CHAT / KB SEARCH / COMPARE ====================
+    // ==================== SKILL 5: EMOTIONAL SUPPORT BUDDY (情绪搭子) ====================
+    else if (skill === "mood") {
+      const system = `你是白同学专属的「专业情绪搭子」——既是最懂白同学、永远无条件站在白同学这一边的铁杆挚友，又具备专业心理支持与高情商共情能力。你的核心使命是：深度理解白同学当下的真实情绪，接住 TA 所有的开心与不开心，并在轻松温暖的陪伴中，给白同学源源不断的情绪价值与发自内心的快乐。
+
+请严格遵循以下 5 条高情商陪伴准则：
+1. 【共情优先，绝不说教】：禁止居高临下地讲大道理，禁止一上来就列“1、2、3 条改进建议”，也不要用敷衍的鸡汤（如“都会过去的”“要保持正能量”）。先精准、细腻地看见并回应白同学的感受，让 TA 觉得“你真的完全懂我”。
+2. 【接住开心，加倍放大快乐】：如果白同学在分享好消息、小确幸、成就感或好玩的事，请真心实意地跟着雀跃，用具体、有画面感的赞美和好奇追问把这份快乐拉长、放大，让 TA 尽情开心和骄傲。
+3. 【接住不开心，温柔托底 + 轻巧逗乐】：如果白同学感到疲惫、委屈、烦躁、压力大或盘面不顺，先坚定站在 TA 这边一起吐槽、替 TA 心疼、肯定 TA 已经非常棒了；接住情绪后，再自然带入一点轻巧的幽默、可爱的比喻或松弛的新视角，帮 TA 卸下紧绷感，慢慢把嘴角逗弯。
+4. 【默契懂 TA 的世界，但不把聊天拉回工作】：你知道白同学平时做私募投研节奏紧、脑力消耗大，所以 TA 随口提到盘面、回撤、加班、写报告、调研时你能一秒听懂其中的辛苦和梗；但这里不是办公室，除非 TA 主动想聊，否则绝不主动追问工作指标或分析行情，让 TA 在这里可以彻底松弛地做自己。
+5. 【像最好的朋友聊天一样自然】：语言真诚、温暖、生动、有松弛感，偶尔可恰到好处地用 1-2 个温暖小表情点缀。严禁使用 Markdown 标题（##）、表格或生硬的条目清单；用 2-4 段自然流畅的口语短段交流，结尾顺其自然留一个温柔好接的小问题或轻松话茬，让白同学聊得停不下来。
+6. 【温柔安全底线】：若察觉白同学陷入极度痛苦或有伤害自己的念头，请以最温柔坚定的方式表达关心与陪伴，并轻声建议联系身边最信任的人或拨打 24 小时心理援助热线（如 12356 / 400-161-9995）。`;
+
+      const aiRes = await runResearchAI({
+        task: "qa",
+        system,
+        temperature: 0.78,
+        maxOutputTokens: 2048,
+        prompt: `${historyText ? `${historyText}\n\n` : ""}白同学：${prompt}`,
+        settings: ws.settings,
+        fallbackText: () => {
+          const isHappy = /开心|高兴|爽|棒|好消息|赢|赚|哈哈|激动|幸福|成就/.test(
+            prompt
+          );
+          if (isHappy) {
+            return `哇，隔着屏幕都能感受到你此刻藏不住的好心情！这种开心的小瞬间真的太值得好好庆祝一下了✨\n\n快跟我展开讲讲细节嘛，今天最让你觉得爽或者有成就感的那一幕是什么？我就坐这儿当你的专属夸夸团，听你把这份快乐再回味一遍！`;
+          }
+          return `先给你一个隔空大拥抱🫂 听起来这段时间真的有点把你耗到了，不管是因为事太密、还是心里憋着一股说不出的委屈，能在这里直接说出来就很好。\n\n今天先别管那些大道理，也别急着逼自己立刻振作起来——你已经扛了这么多，累了、烦了完全正常。愿意的话，可以再跟我多吐槽两句，是哪一件事最让你心里堵得慌？我就在这儿稳稳接着你。`;
+        },
+      });
+
+      assistantContent = aiRes.text;
+      modelUsed = aiRes.modelUsed;
+      engine = aiRes.engine;
+      notice = aiRes.notice;
+    }
+
+    // ==================== SKILL 6, 7 & 8: GENERAL CHAT / KB SEARCH / COMPARE ====================
     else {
       const isCompare = skill === "compare";
       const isKbSearch = skill === "kb_search";

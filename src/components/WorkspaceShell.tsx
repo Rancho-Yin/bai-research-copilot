@@ -312,7 +312,11 @@ export function WorkspaceShell() {
                     <span className="flex items-center gap-2 min-w-0">
                       <SkillIcon
                         className={`w-3.5 h-3.5 shrink-0 ${
-                          selected ? "text-blue-600" : "text-[#9CA3AF]"
+                          t.skill === "mood"
+                            ? "text-rose-500"
+                            : selected
+                              ? "text-blue-600"
+                              : "text-[#9CA3AF]"
                         }`}
                       />
                       <span className="truncate">{t.title}</span>

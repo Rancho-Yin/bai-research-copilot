@@ -166,6 +166,7 @@ export type AgentSkill =
   | "report"
   | "webpage"
   | "image"
+  | "mood"
   | "kb_search"
   | "compare";
 

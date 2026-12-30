@@ -26,6 +26,7 @@ import {
   FilePenLine,
   FileText,
   Globe,
+  Heart,
   Image as ImageIcon,
   Loader2,
   MessageSquare,
@@ -136,9 +137,19 @@ const SKILLS: Array<{
     hint: "生成高清晰度信息图/配图，一键导出 2x 高清 PNG",
   },
   {
+    id: "mood",
+    label: "情绪搭子",
+    shortLabel: "情绪",
+    group: "general",
+    icon: Heart,
+    placeholder:
+      "今天发生什么啦？开心的事想分享、累了想吐槽、盘面烦心、或者纯粹想找个人聊聊天，我都在听...",
+    hint: "不评判、不说教，只懂白同学的专属树洞与快乐制造机",
+  },
+  {
     id: "kb_search",
     label: "文档检索",
-    shortLabel: "文档检索",
+    shortLabel: "检索",
     group: "kb",
     icon: Search,
     placeholder:
@@ -228,6 +239,43 @@ const STARTER_CARDS: Array<{
     prompt:
       "检索知识库底稿，整理中际旭创、新易盛、天孚通信 2026-2027 归母净利润与毛利率预测，并总结铜互联 vs 光模块的核心卖方分歧。",
     useKB: true,
+  },
+];
+
+const MOOD_STARTER_CARDS: Array<{
+  badge: string;
+  dot: string;
+  title: string;
+  subtitle: string;
+  prompt: string;
+}> = [
+  {
+    badge: "放大开心 · 专属夸夸团",
+    dot: "bg-amber-500",
+    title: "今天有件开心的事想跟你分享",
+    subtitle: "小确幸、好消息、成就感，来这儿加倍庆祝一下",
+    prompt: "今天遇到一件让我挺开心、很有成就感的事，想第一个跟你分享，快来接住我的好心情！",
+  },
+  {
+    badge: "温柔树洞 · 放心吐槽",
+    dot: "bg-rose-500",
+    title: "今天有点累，只想找人吐吐槽",
+    subtitle: "不讲大道理，不评判，稳稳接住你的委屈与疲惫",
+    prompt: "今天真的有点累也有点烦，不想听大道理，只想找你吐槽一下、被好好懂一下。",
+  },
+  {
+    badge: "情绪松绑 · 卸载压力",
+    dot: "bg-orange-400",
+    title: "节奏太紧压力大，帮我松松绑",
+    subtitle: "暂时关掉盘面和报告，深呼吸把紧绷感卸下来",
+    prompt: "最近节奏太紧、脑子一直高速运转停不下来，陪我聊点轻松的，帮我把压力松一松吧。",
+  },
+  {
+    badge: "快乐充电 · 随便聊聊",
+    dot: "bg-pink-500",
+    title: "没啥大事，陪我聊点好玩的逗我笑",
+    subtitle: "讲点有趣的、天马行空侃会儿天，顺便充充电",
+    prompt: "现在没啥正事，就是有点无聊想放松一下，跟我聊点好玩的或者讲点能让人嘴角上扬的吧！",
   },
 ];
 
@@ -690,13 +738,17 @@ export function AgentWorkbenchTab({
   const latestTaskArtifact = findLatestArtifact(activeTask);
 
   // Reusable Elevated Composer Component (used in both Home & Sticky Split Footer)
+  const isMoodMode = skill === "mood";
+
   const renderComposer = (compact: boolean) => (
     <div
-      className={`surface-card bg-white transition-all focus-within:border-[#111827]/25 focus-within:shadow-[0_12px_36px_-14px_rgba(15,23,42,0.12)] ${
-        compact ? "rounded-2xl p-3" : "rounded-[24px] p-4 sm:p-5"
-      }`}
+      className={`surface-card transition-all ${
+        isMoodMode
+          ? "bg-gradient-to-b from-white to-[#FFFBF9] border-rose-200/80 focus-within:border-rose-300 focus-within:shadow-[0_12px_36px_-14px_rgba(244,63,94,0.16)]"
+          : "bg-white focus-within:border-[#111827]/25 focus-within:shadow-[0_12px_36px_-14px_rgba(15,23,42,0.12)]"
+      } ${compact ? "rounded-2xl p-3" : "rounded-[24px] p-4 sm:p-5"}`}
     >
-      {/* Skill Selector Strip: Left General Creation | Right Knowledge Base Retrieval */}
+      {/* Skill Selector Strip: Left General Creation + Mood Buddy | Right Knowledge Base Retrieval */}
       <div
         className={`flex items-center gap-1 overflow-x-auto pb-2.5 mb-2 border-b border-black/[0.05] ${
           compact ? "pb-2 mb-1.5" : ""
@@ -706,15 +758,19 @@ export function AgentWorkbenchTab({
           {GENERAL_SKILLS.map((item) => {
             const Icon = item.icon;
             const active = skill === item.id;
+            const isMoodPill = item.id === "mood";
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => {
                   setSkill(item.id);
-                  if (item.id === "chat") {
-                    setUseKB(false);
-                  } else if (skill === "kb_search" || skill === "compare") {
+                  if (
+                    item.id === "chat" ||
+                    item.id === "mood" ||
+                    skill === "kb_search" ||
+                    skill === "compare"
+                  ) {
                     setUseKB(false);
                   }
                 }}
@@ -724,11 +780,19 @@ export function AgentWorkbenchTab({
                     : "px-3 py-1.5 text-[12.5px]"
                 } ${
                   active
-                    ? "bg-[#111827] text-white font-semibold shadow-xs"
-                    : "text-[#4B5563] font-medium hover:bg-[#F3F4F6] hover:text-[#111827]"
+                    ? isMoodPill
+                      ? "bg-gradient-to-r from-rose-500 to-amber-500 text-white font-semibold shadow-xs"
+                      : "bg-[#111827] text-white font-semibold shadow-xs"
+                    : isMoodPill
+                      ? "text-rose-600/90 bg-rose-50/60 hover:bg-rose-50 font-medium"
+                      : "text-[#4B5563] font-medium hover:bg-[#F3F4F6] hover:text-[#111827]"
                 }`}
               >
-                <Icon className={compact ? "w-3 h-3" : "w-3.5 h-3.5"} />
+                <Icon
+                  className={`${compact ? "w-3 h-3" : "w-3.5 h-3.5"} ${
+                    isMoodPill && active ? "fill-white" : ""
+                  }`}
+                />
                 {compact ? item.shortLabel : item.label}
               </button>
             );
@@ -830,160 +894,169 @@ export function AgentWorkbenchTab({
       {/* Bottom Controls */}
       <div className="flex items-center justify-between gap-2 pt-2.5 mt-1 border-t border-black/[0.05]">
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Hidden File Input */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf,.docx,.xlsx,.xls,.csv,.md,.txt"
-            onChange={handleAttachFile}
-            className="hidden"
-          />
+          {isMoodMode ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50/80 border border-rose-200/70 text-[11.5px] font-medium text-rose-700">
+              <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
+              专属情绪树洞 · 不说教、只懂你、陪你把开心放大
+            </span>
+          ) : (
+            <>
+              {/* Hidden File Input */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.docx,.xlsx,.xls,.csv,.md,.txt"
+                onChange={handleAttachFile}
+                className="hidden"
+              />
 
-          {/* Temporary File Attachment Button */}
-          <button
-            type="button"
-            disabled={uploadingFile}
-            onClick={() => fileInputRef.current?.click()}
-            title="随手上传 Word / PDF / Excel / TXT 临时文件参与本轮任务"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F8F9FB] hover:bg-[#EEF0F4] border border-black/[0.07] text-[12px] font-medium text-[#374151] transition cursor-pointer"
-          >
-            {uploadingFile ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-            ) : (
-              <Paperclip className="w-3.5 h-3.5 text-[#6B7280]" />
-            )}
-            <span>{uploadingFile ? "解析中..." : "传文件"}</span>
-          </button>
-
-          {/* Knowledge Base Grounding Toggle + Scope Popover */}
-          <div className="relative" ref={scopeRef}>
-            <button
-              type="button"
-              onClick={() => setScopeOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[12px] font-medium transition cursor-pointer ${
-                useKB || isKbSkillActive
-                  ? "bg-blue-50/75 border-blue-200/90 text-blue-900 hover:bg-blue-50"
-                  : "bg-[#F8F9FB] border-black/[0.07] text-[#6B7280] hover:bg-[#EEF0F4] hover:text-[#111827]"
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span className="truncate max-w-[170px]">{kbScopeLabel}</span>
-              <ChevronDown className="w-3 h-3 opacity-60" />
-            </button>
-
-            {scopeOpen && (
-              <div
-                className={`absolute left-0 ${
-                  compact ? "bottom-11" : "top-11"
-                } z-30 w-[330px] sm:w-[370px] bg-white rounded-2xl border border-black/[0.1] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] p-4 space-y-3.5 animate-fade-up`}
+              {/* Temporary File Attachment Button */}
+              <button
+                type="button"
+                disabled={uploadingFile}
+                onClick={() => fileInputRef.current?.click()}
+                title="随手上传 Word / PDF / Excel / TXT 临时文件参与本轮任务"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F8F9FB] hover:bg-[#EEF0F4] border border-black/[0.07] text-[12px] font-medium text-[#374151] transition cursor-pointer"
               >
-                <div className="flex items-center justify-between pb-2.5 border-b border-black/[0.06]">
-                  <div>
-                    <div className="text-[12.5px] font-semibold text-[#111827]">
-                      联动投研知识库 (@知识库)
-                    </div>
-                    <div className="text-[11px] text-[#6B7280]">
-                      {isKbSkillActive
-                        ? "当前处于知识库专项模式，已自动开启原文溯源"
-                        : "关闭为纯通用模式；开启后强制检索底稿并标页码"}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isKbSkillActive}
-                    onClick={() => setUseKB((v) => !v)}
-                    className={`w-10 h-5.5 rounded-full transition relative cursor-pointer ${
-                      useKB || isKbSkillActive ? "bg-blue-600" : "bg-[#D1D5DB]"
-                    }`}
+                {uploadingFile ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                ) : (
+                  <Paperclip className="w-3.5 h-3.5 text-[#6B7280]" />
+                )}
+                <span>{uploadingFile ? "解析中..." : "传文件"}</span>
+              </button>
+
+              {/* Knowledge Base Grounding Toggle + Scope Popover */}
+              <div className="relative" ref={scopeRef}>
+                <button
+                  type="button"
+                  onClick={() => setScopeOpen((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[12px] font-medium transition cursor-pointer ${
+                    useKB || isKbSkillActive
+                      ? "bg-blue-50/75 border-blue-200/90 text-blue-900 hover:bg-blue-50"
+                      : "bg-[#F8F9FB] border-black/[0.07] text-[#6B7280] hover:bg-[#EEF0F4] hover:text-[#111827]"
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span className="truncate max-w-[170px]">{kbScopeLabel}</span>
+                  <ChevronDown className="w-3 h-3 opacity-60" />
+                </button>
+
+                {scopeOpen && (
+                  <div
+                    className={`absolute left-0 ${
+                      compact ? "bottom-11" : "top-11"
+                    } z-30 w-[330px] sm:w-[370px] bg-white rounded-2xl border border-black/[0.1] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)] p-4 space-y-3.5 animate-fade-up`}
                   >
-                    <span
-                      className={`absolute top-0.5 w-4.5 h-4.5 rounded-full bg-white shadow-xs transition-all ${
-                        useKB || isKbSkillActive ? "left-5" : "left-0.5"
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {(useKB || isKbSkillActive) && (
-                  <>
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-medium text-[#6B7280]">
-                          资料来源渠道
-                        </span>
-                        {(selectedChannels.length > 0 ||
-                          selectedSectors.length > 0 ||
-                          selectedDocIds.length > 0) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedChannels([]);
-                              setSelectedSectors([]);
-                              setSelectedDocIds([]);
-                            }}
-                            className="text-[11px] text-blue-600 hover:underline cursor-pointer"
-                          >
-                            重置全库
-                          </button>
-                        )}
+                    <div className="flex items-center justify-between pb-2.5 border-b border-black/[0.06]">
+                      <div>
+                        <div className="text-[12.5px] font-semibold text-[#111827]">
+                          联动投研知识库 (@知识库)
+                        </div>
+                        <div className="text-[11px] text-[#6B7280]">
+                          {isKbSkillActive
+                            ? "当前处于知识库专项模式，已自动开启原文溯源"
+                            : "关闭为纯通用模式；开启后强制检索底稿并标页码"}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(Object.keys(SOURCE_CHANNEL_META) as SourceChannel[]).map(
-                          (ch) => {
-                            const active = selectedChannels.includes(ch);
-                            return (
+                      <button
+                        type="button"
+                        disabled={isKbSkillActive}
+                        onClick={() => setUseKB((v) => !v)}
+                        className={`w-10 h-5.5 rounded-full transition relative cursor-pointer ${
+                          useKB || isKbSkillActive ? "bg-blue-600" : "bg-[#D1D5DB]"
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 w-4.5 h-4.5 rounded-full bg-white shadow-xs transition-all ${
+                            useKB || isKbSkillActive ? "left-5" : "left-0.5"
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {(useKB || isKbSkillActive) && (
+                      <>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-medium text-[#6B7280]">
+                              资料来源渠道
+                            </span>
+                            {(selectedChannels.length > 0 ||
+                              selectedSectors.length > 0 ||
+                              selectedDocIds.length > 0) && (
                               <button
-                                key={ch}
                                 type="button"
-                                onClick={() => toggleChannel(ch)}
-                                className={`px-2.5 py-1 rounded-lg text-[11.5px] border transition cursor-pointer ${
-                                  active
-                                    ? "bg-[#111827] text-white border-[#111827]"
-                                    : "bg-[#F8F9FB] text-[#4B5563] border-black/[0.06] hover:bg-[#EEF0F4]"
-                                }`}
+                                onClick={() => {
+                                  setSelectedChannels([]);
+                                  setSelectedSectors([]);
+                                  setSelectedDocIds([]);
+                                }}
+                                className="text-[11px] text-blue-600 hover:underline cursor-pointer"
                               >
-                                {SOURCE_CHANNEL_META[ch].shortLabel}
+                                重置全库
                               </button>
-                            );
-                          }
-                        )}
-                      </div>
-                    </div>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(
+                              Object.keys(SOURCE_CHANNEL_META) as SourceChannel[]
+                            ).map((ch) => {
+                              const active = selectedChannels.includes(ch);
+                              return (
+                                <button
+                                  key={ch}
+                                  type="button"
+                                  onClick={() => toggleChannel(ch)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11.5px] border transition cursor-pointer ${
+                                    active
+                                      ? "bg-[#111827] text-white border-[#111827]"
+                                      : "bg-[#F8F9FB] text-[#4B5563] border-black/[0.06] hover:bg-[#EEF0F4]"
+                                  }`}
+                                >
+                                  {SOURCE_CHANNEL_META[ch].shortLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
 
-                    <div className="space-y-1.5">
-                      <span className="text-[11px] font-medium text-[#6B7280]">
-                        限定赛道
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {ALL_SECTORS.map((sec) => {
-                          const active = selectedSectors.includes(sec);
-                          return (
-                            <button
-                              key={sec}
-                              type="button"
-                              onClick={() => toggleSector(sec)}
-                              className={`px-2.5 py-1 rounded-lg text-[11.5px] border transition cursor-pointer ${
-                                active
-                                  ? "bg-blue-600 text-white border-blue-600"
-                                  : "bg-[#F8F9FB] text-[#4B5563] border-black/[0.06] hover:bg-[#EEF0F4]"
-                              }`}
-                            >
-                              {sec}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </>
+                        <div className="space-y-1.5">
+                          <span className="text-[11px] font-medium text-[#6B7280]">
+                            限定赛道
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {ALL_SECTORS.map((sec) => {
+                              const active = selectedSectors.includes(sec);
+                              return (
+                                <button
+                                  key={sec}
+                                  type="button"
+                                  onClick={() => toggleSector(sec)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11.5px] border transition cursor-pointer ${
+                                    active
+                                      ? "bg-blue-600 text-white border-blue-600"
+                                      : "bg-[#F8F9FB] text-[#4B5563] border-black/[0.06] hover:bg-[#EEF0F4]"
+                                  }`}
+                                >
+                                  {sec}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </div>
 
-          {!compact && (
-            <span className="hidden sm:inline text-[11.5px] text-[#9CA3AF] ml-1">
-              {currentSkillMeta.hint}
-            </span>
+              {!compact && (
+                <span className="hidden sm:inline text-[11.5px] text-[#9CA3AF] ml-1">
+                  {currentSkillMeta.hint}
+                </span>
+              )}
+            </>
           )}
         </div>
 
@@ -992,7 +1065,11 @@ export function AgentWorkbenchTab({
           type="button"
           disabled={running || !prompt.trim()}
           onClick={() => handleRun()}
-          className="w-9 h-9 rounded-full bg-[#111827] hover:bg-blue-600 disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF] text-white flex items-center justify-center transition shadow-xs cursor-pointer shrink-0"
+          className={`w-9 h-9 rounded-full disabled:bg-none disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF] text-white flex items-center justify-center transition shadow-xs cursor-pointer shrink-0 ${
+            isMoodMode
+              ? "bg-gradient-to-r from-rose-500 to-amber-500 hover:opacity-90"
+              : "bg-[#111827] hover:bg-blue-600"
+          }`}
           title="发送指令 (Enter)"
         >
           {running ? (
@@ -1026,61 +1103,122 @@ export function AgentWorkbenchTab({
         {/* Calm Hero Title */}
         <div className="text-center mb-7">
           <h1 className="text-[30px] sm:text-[38px] font-semibold text-[#111827] tracking-[-0.03em] leading-tight">
-            白同学，今天一起做什么？
+            {isMoodMode ? "白同学，今天心情怎么样？" : "白同学，今天一起做什么？"}
           </h1>
           <p className="text-[14px] text-[#6B7280] mt-2.5 max-w-[640px] mx-auto leading-relaxed">
-            默认<span className="font-medium text-[#374151]">通用模式</span>，什么都能聊、什么都能干 — 写方案、做 PPT、做网页、画图；切到右侧{" "}
-            <span className="font-medium text-blue-700 whitespace-nowrap">文档检索</span> 随时联动知识库逐页溯源
+            {isMoodMode ? (
+              <>
+                开心的事来这儿加倍庆祝，不开心的事来这儿放心吐槽 —{" "}
+                <span className="font-medium text-rose-600">
+                  不说教、不评判，只懂你、只陪你开心
+                </span>
+              </>
+            ) : (
+              <>
+                默认<span className="font-medium text-[#374151]">通用模式</span>
+                ，什么都能聊、什么都能干 — 写方案、做 PPT、做网页、画图、聊心情；切到右侧{" "}
+                <span className="font-medium text-blue-700 whitespace-nowrap">
+                  文档检索
+                </span>{" "}
+                随时联动知识库逐页溯源
+              </>
+            )}
           </p>
         </div>
 
         {/* Elevated Multi-Skill Composer */}
         {renderComposer(false)}
 
-        {/* 6 Multi-Capability Starter Cards */}
-        <div className="mt-6">
-          <div className="flex items-center justify-between px-1 mb-2.5">
-            <span className="text-[12px] font-medium text-[#9CA3AF]">
-              一键体验全能场景
-            </span>
-            <span className="text-[11.5px] text-[#9CA3AF]">
-              支持上传临时 Word / PDF / Excel 附件
-            </span>
-          </div>
+        {/* Starter Cards (Mood Cozy Cards when in 情绪搭子, else 6 All-Purpose Cards) */}
+        {isMoodMode ? (
+          <div className="mt-6">
+            <div className="flex items-center justify-between px-1 mb-2.5">
+              <span className="text-[12px] font-medium text-rose-500/80">
+                想聊点什么？随时开场
+              </span>
+              <span className="text-[11.5px] text-[#9CA3AF]">
+                私密云端加密，只属于白同学的树洞
+              </span>
+            </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {STARTER_CARDS.map((card) => (
-              <button
-                key={card.title}
-                type="button"
-                onClick={() =>
-                  handleRun({
-                    prompt: card.prompt,
-                    skill: card.skill,
-                    useKB: card.useKB,
-                  })
-                }
-                className="group text-left bg-white/90 hover:bg-white rounded-2xl border border-black/[0.065] hover:border-black/[0.14] px-4 py-3.5 transition-all hover:shadow-[0_10px_28px_-12px_rgba(15,23,42,0.1)] cursor-pointer flex flex-col justify-between gap-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6B7280]">
-                    <span className={`w-1.5 h-1.5 rounded-full ${card.dot}`} />
-                    {card.badge}
-                  </span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[#D1D5DB] group-hover:text-[#111827] group-hover:translate-x-0.5 transition" />
-                </div>
-                <div>
-                  <div className="text-[13.5px] font-semibold text-[#111827] leading-snug">
-                    {card.title}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {MOOD_STARTER_CARDS.map((card) => (
+                <button
+                  key={card.title}
+                  type="button"
+                  onClick={() =>
+                    handleRun({
+                      prompt: card.prompt,
+                      skill: "mood",
+                      useKB: false,
+                    })
+                  }
+                  className="group text-left bg-white/95 hover:bg-[#FFFBF9] rounded-2xl border border-rose-200/60 hover:border-rose-300 px-4 py-3.5 transition-all hover:shadow-[0_10px_28px_-12px_rgba(244,63,94,0.14)] cursor-pointer flex flex-col justify-between gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-600/90">
+                      <span className={`w-1.5 h-1.5 rounded-full ${card.dot}`} />
+                      {card.badge}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-rose-200 group-hover:text-rose-500 group-hover:translate-x-0.5 transition" />
                   </div>
-                  <div className="text-[12px] text-[#6B7280] mt-1 leading-snug line-clamp-2">
-                    {card.subtitle}
+                  <div>
+                    <div className="text-[13.5px] font-semibold text-[#111827] leading-snug">
+                      {card.title}
+                    </div>
+                    <div className="text-[12px] text-[#6B7280] mt-1 leading-snug">
+                      {card.subtitle}
+                    </div>
                   </div>
-                </div>
-              </button>
-            ))}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="mt-6">
+            <div className="flex items-center justify-between px-1 mb-2.5">
+              <span className="text-[12px] font-medium text-[#9CA3AF]">
+                一键体验全能场景
+              </span>
+              <span className="text-[11.5px] text-[#9CA3AF]">
+                支持上传临时 Word / PDF / Excel 附件
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {STARTER_CARDS.map((card) => (
+                <button
+                  key={card.title}
+                  type="button"
+                  onClick={() =>
+                    handleRun({
+                      prompt: card.prompt,
+                      skill: card.skill,
+                      useKB: card.useKB,
+                    })
+                  }
+                  className="group text-left bg-white/90 hover:bg-white rounded-2xl border border-black/[0.065] hover:border-black/[0.14] px-4 py-3.5 transition-all hover:shadow-[0_10px_28px_-12px_rgba(15,23,42,0.1)] cursor-pointer flex flex-col justify-between gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6B7280]">
+                      <span className={`w-1.5 h-1.5 rounded-full ${card.dot}`} />
+                      {card.badge}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#D1D5DB] group-hover:text-[#111827] group-hover:translate-x-0.5 transition" />
+                  </div>
+                  <div>
+                    <div className="text-[13.5px] font-semibold text-[#111827] leading-snug">
+                      {card.title}
+                    </div>
+                    <div className="text-[12px] text-[#6B7280] mt-1 leading-snug line-clamp-2">
+                      {card.subtitle}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Subtle BYOK Hint */}
         {!hasCustomApiKey && (
@@ -1148,11 +1286,22 @@ export function AgentWorkbenchTab({
           {(activeTask?.messages || []).map((msg) => {
             if (msg.role === "user") {
               const skillObj = SKILLS.find((s) => s.id === msg.skill);
+              const isMoodMsg = msg.skill === "mood";
               return (
                 <div key={msg.id} className="flex justify-end animate-fade-up">
-                  <div className="max-w-[90%] rounded-2xl rounded-tr-sm bg-[#EEF1F6] text-[#111827] px-4 py-3 space-y-2">
+                  <div
+                    className={`max-w-[90%] rounded-2xl rounded-tr-sm px-4 py-3 space-y-2 ${
+                      isMoodMsg
+                        ? "bg-[#FFF3F0] text-[#111827] border border-rose-200/70"
+                        : "bg-[#EEF1F6] text-[#111827]"
+                    }`}
+                  >
                     <div className="flex items-center gap-2 text-[11px] text-[#6B7280]">
-                      <span className="font-semibold text-[#374151]">
+                      <span
+                        className={`font-semibold ${
+                          isMoodMsg ? "text-rose-600" : "text-[#374151]"
+                        }`}
+                      >
                         {skillObj?.label || "指令"}
                       </span>
                       {msg.attachmentNames?.map((name) => (
@@ -1174,25 +1323,34 @@ export function AgentWorkbenchTab({
             }
 
             // Assistant Message
+            const isMoodMsg = msg.skill === "mood";
             const artMeta = msg.artifact
               ? getArtifactBadgeMeta(msg.artifact)
               : null;
             const ArtIcon = artMeta?.icon || FileText;
             const isThisArtifactActive =
-              Boolean(msg.artifact) && activeArtifact?.id === msg.artifact?.id && !activeCitation;
+              Boolean(msg.artifact) &&
+              activeArtifact?.id === msg.artifact?.id &&
+              !activeCitation;
 
             return (
               <div key={msg.id} className="space-y-3 animate-fade-up">
                 {/* Assistant Identity Header */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-lg bg-[#111827] text-white flex items-center justify-center text-[11px] font-bold">
-                      白
-                    </div>
+                    {isMoodMsg ? (
+                      <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-rose-500 to-amber-500 text-white flex items-center justify-center shadow-xs">
+                        <Heart className="w-3.5 h-3.5 fill-white" />
+                      </div>
+                    ) : (
+                      <div className="w-6 h-6 rounded-lg bg-[#111827] text-white flex items-center justify-center text-[11px] font-bold">
+                        白
+                      </div>
+                    )}
                     <span className="text-[12.5px] font-semibold text-[#111827]">
-                      AI 全能搭子
+                      {isMoodMsg ? "白同学的情绪搭子" : "AI 全能搭子"}
                     </span>
-                    {msg.modelUsed && (
+                    {msg.modelUsed && !isMoodMsg && (
                       <span className="text-[11px] text-[#9CA3AF]">
                         · {msg.modelUsed}
                       </span>
@@ -1294,7 +1452,7 @@ export function AgentWorkbenchTab({
 
                   {/* One-Click Message-to-File Delivery & Utility Row */}
                   <div className="space-y-2 pt-1">
-                    {!msg.artifact && (
+                    {!msg.artifact && !isMoodMsg && (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-[11px] text-[#9CA3AF] mr-0.5">
                           一键生成文件：
@@ -1376,29 +1534,35 @@ export function AgentWorkbenchTab({
                         )}
                         复制
                       </button>
-                      <button
-                        type="button"
-                        disabled={savingCardId === msg.id}
-                        onClick={() => handleSaveMessageAsCard(msg)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#6B7280] hover:text-[#111827] hover:bg-black/[0.04] transition cursor-pointer"
-                      >
-                        <BookmarkPlus className="w-3.5 h-3.5" />
-                        {savingCardId === msg.id ? "保存中..." : "存为论点卡"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSendToReportWriter(
-                            msg.artifact?.title || activeTask?.title || "AI 投研摘录",
-                            msg.artifact?.document?.markdown || msg.content,
-                            msg.citations || []
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#6B7280] hover:text-[#111827] hover:bg-black/[0.04] transition cursor-pointer"
-                      >
-                        <FilePenLine className="w-3.5 h-3.5" />
-                        送入 Word 精修台
-                      </button>
+                      {!isMoodMsg && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={savingCardId === msg.id}
+                            onClick={() => handleSaveMessageAsCard(msg)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#6B7280] hover:text-[#111827] hover:bg-black/[0.04] transition cursor-pointer"
+                          >
+                            <BookmarkPlus className="w-3.5 h-3.5" />
+                            {savingCardId === msg.id ? "保存中..." : "存为论点卡"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSendToReportWriter(
+                                msg.artifact?.title ||
+                                  activeTask?.title ||
+                                  "AI 投研摘录",
+                                msg.artifact?.document?.markdown || msg.content,
+                                msg.citations || []
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#6B7280] hover:text-[#111827] hover:bg-black/[0.04] transition cursor-pointer"
+                          >
+                            <FilePenLine className="w-3.5 h-3.5" />
+                            送入 Word 精修台
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1415,21 +1579,27 @@ export function AgentWorkbenchTab({
                 </div>
               </div>
               <div className="flex items-center gap-2.5 pl-1 text-[13px] text-[#6B7280]">
-                <Loader2 className="w-4 h-4 animate-spin text-[#111827]" />
+                <Loader2
+                  className={`w-4 h-4 animate-spin ${
+                    optimisticSkill === "mood" ? "text-rose-500" : "text-[#111827]"
+                  }`}
+                />
                 <span>
-                  {optimisticSkill === "ppt"
-                    ? "正在编排 16:9 演示文稿结构与数据图表..."
-                    : optimisticSkill === "webpage"
-                      ? "正在编写并实时构建交互网页..."
-                      : optimisticSkill === "image"
-                        ? "正在绘制矢量高清信息图..."
-                        : optimisticSkill === "report"
-                          ? "正在撰写结构化文档草稿..."
-                          : optimisticSkill === "kb_search"
-                            ? "正在检索知识库并精准定位原文页码..."
-                            : optimisticSkill === "compare"
-                              ? "正在跨文档提取多研报核心分歧..."
-                              : "正在思考并组织回答..."}
+                  {optimisticSkill === "mood"
+                    ? "正在认真倾听你的心情..."
+                    : optimisticSkill === "ppt"
+                      ? "正在编排 16:9 演示文稿结构与数据图表..."
+                      : optimisticSkill === "webpage"
+                        ? "正在编写并实时构建交互网页..."
+                        : optimisticSkill === "image"
+                          ? "正在绘制矢量高清信息图..."
+                          : optimisticSkill === "report"
+                            ? "正在撰写结构化文档草稿..."
+                            : optimisticSkill === "kb_search"
+                              ? "正在检索知识库并精准定位原文页码..."
+                              : optimisticSkill === "compare"
+                                ? "正在跨文档提取多研报核心分歧..."
+                                : "正在思考并组织回答..."}
                 </span>
               </div>
             </div>
@@ -1476,6 +1646,7 @@ export function getSkillIconComponent(skill: AgentSkill) {
   if (skill === "webpage") return Globe;
   if (skill === "image") return ImageIcon;
   if (skill === "report") return FileText;
+  if (skill === "mood") return Heart;
   if (skill === "kb_search") return Search;
   if (skill === "compare") return Scale;
   return MessageSquare;
